@@ -52,7 +52,10 @@ TWS/Gateway session must already be available. Registration/runs are user-owned.
 - `Data/Tickers/wishlist.csv`
 - `Data/datasets/evaluation-dataset.csv`
 - `Data/datasets/research_top_gainers.csv`
-- `Data/logs/log-*.log`
+- `Data/logs/scheduled-scans/run-*.scan.log` and `run-*.evaluation.log`:
+  one shared CLI/wrapper journal per scheduled command. Direct scans and
+  evaluations write `Data/logs/run-*.log` with the default logs directory.
+  Older scheduled artifacts use separate stdout/stderr/status files.
 
 ## Core idea
 
