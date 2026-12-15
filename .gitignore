@@ -8,6 +8,7 @@ obj/
 # User files
 *.user
 *.suo
+.ibst-terminal.json
 
 # Rider / VSCode
 .idea/
