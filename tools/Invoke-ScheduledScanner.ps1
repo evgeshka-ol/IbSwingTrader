@@ -45,7 +45,27 @@ function Get-ScannerScheduleDecision {
 }
 
 $scanLock = $null
-$wrapperLog = $null
+$runLog = $null
+function Write-RunStatus([string] $Message) {
+    $line = '{0} [Wrapper] {1}{2}' -f [datetimeoffset]::UtcNow.ToString('O'), $Message, [Environment]::NewLine
+    [IO.File]::AppendAllText($runLog, $line)
+}
+
+function Invoke-JournaledCommand([string] $Command) {
+    $previousJournal = $env:IBSWINGTRADER_RUN_JOURNAL
+    try {
+        $env:IBSWINGTRADER_RUN_JOURNAL = $runLog
+        $process = Start-Process -FilePath $scannerExe -ArgumentList $Command -WorkingDirectory $scannerDirectory -NoNewWindow -Wait -PassThru
+        $exitCode = $process.ExitCode
+        if ($null -eq $exitCode) { throw "$Command did not return an exit code." }
+        $status = if ($exitCode -eq 0) { 'Succeeded' } else { 'Failed' }
+        Write-RunStatus "Event=Completed; Status=$status; ExitCode=$exitCode"
+        return $exitCode
+    } finally {
+        $env:IBSWINGTRADER_RUN_JOURNAL = $previousJournal
+    }
+}
+
 try {
     # Use invocation ET even if the scan later crosses midnight or a DST boundary.
     $invokedAtUtc = (Get-Date).ToUniversalTime()
@@ -53,63 +73,59 @@ try {
     $decision = Get-ScannerScheduleDecision -UtcNow $invokedAtUtc -AtExchange ($AtExchangeCsv.Split(',')) -DaysOfWeek $exchangeDays -MorningStartExchange $MorningStartExchange -MorningEndExchange $MorningEndExchange
     if (-not $decision.SlotKey) { Write-Verbose 'Skipped: not a scheduled America/New_York slot.'; exit 0 }
     $evaluateAfterScan = (-not $SkipMorningEvaluation.IsPresent) -and $decision.EvaluateAfterScan
+    $resolvedLogs = [IO.Path]::GetFullPath($LogDirectory)
+    [IO.Directory]::CreateDirectory($resolvedLogs) | Out-Null
+    $chainId = [guid]::NewGuid().ToString('N')
+    $runPrefix = Join-Path $resolvedLogs ('run-{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $chainId)
+    $runLog = "$runPrefix.scan.log"
+    Write-RunStatus "Event=Attempt; Command=get-candidates; Source=Scheduled; RunId=$chainId-scan; Slot=$($decision.SlotKey); ExchangeTime=$($decision.ExchangeNow.ToString('O')); TimeZone=America/New_York; WindowsTimeZone=$([TimeZoneInfo]::Local.Id); Executable=$ExePath; EvaluateAfterScan=$evaluateAfterScan; MorningWindow=$MorningStartExchange-$MorningEndExchange"
+
     $scannerExe = (Resolve-Path -LiteralPath $ExePath).ProviderPath
     $scannerDirectory = Split-Path -Parent $scannerExe
     if (-not (Test-Path -LiteralPath (Join-Path $scannerDirectory 'agentsettings.json') -PathType Leaf)) {
         throw "agentsettings.json not found beside $scannerExe"
     }
-    $resolvedLogs = [IO.Path]::GetFullPath($LogDirectory)
-    [IO.Directory]::CreateDirectory($resolvedLogs) | Out-Null
-    $runPrefix = Join-Path $resolvedLogs ('scan-{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $PID)
-    $wrapperLog = "$runPrefix.status.log"
-    function Write-RunStatus([string] $Message) {
-        Add-Content -LiteralPath $wrapperLog -Value ('{0} {1}' -f [datetime]::Now.ToString('O'), $Message) -Encoding UTF8
-    }
-    Write-RunStatus "Scheduled invocation. ExchangeTime=$($decision.ExchangeNow.ToString('O')); Slot=$($decision.SlotKey); TimeZone=America/New_York; WindowsTimeZone=$([TimeZoneInfo]::Local.Id); Executable=$scannerExe; EvaluateAfterScan=$evaluateAfterScan; MorningWindow=$MorningStartExchange-$MorningEndExchange"
     try {
         # Shared file handle protects scheduled runners, including differently named tasks.
         $scanLock = [IO.File]::Open((Join-Path $resolvedLogs 'scanner.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
     } catch [IO.IOException] {
-        Write-RunStatus 'Skipped: another scheduled scanner wrapper holds the lock.'
+        Write-RunStatus 'Event=Skipped; Reason=Another scheduled scanner wrapper holds the lock.'
         exit 0
     }
     $processName = [IO.Path]::GetFileNameWithoutExtension($scannerExe)
     $existing = @(Get-Process -Name $processName -ErrorAction SilentlyContinue)
     if ($existing.Count -gt 0) {
-        Write-RunStatus "Skipped: $processName is already running (process IDs: $($existing.Id -join ', '))."
+        Write-RunStatus "Event=Skipped; Reason=$processName is already running (process IDs: $($existing.Id -join ', '))."
         exit 0
     }
     $claimsDirectory = Join-Path $resolvedLogs 'exchange-slots'
     [IO.Directory]::CreateDirectory($claimsDirectory) | Out-Null
     $claimPath = Join-Path $claimsDirectory ($decision.SlotKey + '.claimed')
-    if ([IO.File]::Exists($claimPath)) { Write-RunStatus 'Skipped: this exchange slot was already claimed.'; exit 0 }
+    if ([IO.File]::Exists($claimPath)) { Write-RunStatus 'Event=Skipped; Reason=This exchange slot was already claimed.'; exit 0 }
     # Claim under the shared lock before process start; failures do not auto-retry.
     $claim = [IO.File]::Open($claimPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::Write, [IO.FileShare]::None)
     $claim.Dispose()
-    Write-RunStatus 'Starting get-candidates.'
-    $scanProcess = Start-Process -FilePath $scannerExe -ArgumentList 'get-candidates' -WorkingDirectory $scannerDirectory -NoNewWindow -Wait -PassThru -RedirectStandardOutput "$runPrefix.stdout.log" -RedirectStandardError "$runPrefix.stderr.log"
-    $scannerExitCode = $scanProcess.ExitCode
-    if ($null -eq $scannerExitCode) { throw 'The scanner did not return an exit code.' }
-    Write-RunStatus "Scan completed. ExitCode=$scannerExitCode"
+    $scannerExitCode = Invoke-JournaledCommand 'get-candidates'
     if ($scannerExitCode -ne 0) {
-        Write-RunStatus 'Evaluation skipped: scanner failed.'
+        Write-RunStatus 'Event=EvaluationSkipped; Reason=Scanner failed.'
         exit $scannerExitCode
     }
     if ($evaluateAfterScan) {
-        Write-RunStatus 'Starting evaluate-candidates after successful morning scan.'
-        # Keep the same wrapper lock through both processes. Evaluation has its own output logs.
-        $evaluationProcess = Start-Process -FilePath $scannerExe -ArgumentList 'evaluate-candidates' -WorkingDirectory $scannerDirectory -NoNewWindow -Wait -PassThru -RedirectStandardOutput "$runPrefix.evaluation.stdout.log" -RedirectStandardError "$runPrefix.evaluation.stderr.log"
-        $evaluationExitCode = $evaluationProcess.ExitCode
-        if ($null -eq $evaluationExitCode) { throw 'The evaluator did not return an exit code.' }
-        Write-RunStatus "Evaluation completed. ExitCode=$evaluationExitCode"
+        # Keep the wrapper lock through both commands.
+        $runLog = "$runPrefix.evaluation.log"
+        Write-RunStatus "Event=Attempt; Command=evaluate-candidates; Source=Scheduled; RunId=$chainId-evaluation; ScanRunId=$chainId-scan; Slot=$($decision.SlotKey)"
+        $evaluationExitCode = Invoke-JournaledCommand 'evaluate-candidates'
         exit $evaluationExitCode
     }
-    Write-RunStatus 'Evaluation skipped: invocation is outside the morning window or evaluation is disabled.'
+    Write-RunStatus 'Event=EvaluationSkipped; Reason=Invocation is outside the morning window or evaluation is disabled.'
     exit 0
 } catch {
     $failure = $_.Exception.Message
-    if ($wrapperLog) {
-        try { Add-Content -LiteralPath $wrapperLog -Value ("Failed: $failure") -Encoding UTF8 } catch { }
+    if ($runLog) {
+        try {
+            $reason = $failure -replace '\r?\n', ' '
+            Write-RunStatus "Event=WrapperFailed; Status=Failed; ExitCode=1; Reason=$reason"
+        } catch { }
     }
     [Console]::Error.WriteLine("Scheduled scanner failed: $failure")
     exit 1

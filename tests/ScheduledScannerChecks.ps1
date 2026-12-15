@@ -64,9 +64,14 @@ function Get-Process { param($Name, $ErrorAction) return @() }
 function Start-Process {
     param($FilePath, $ArgumentList, $WorkingDirectory, [switch]$NoNewWindow, [switch]$Wait,
         [switch]$PassThru, $RedirectStandardOutput, $RedirectStandardError)
+    if ($RedirectStandardOutput -or $RedirectStandardError) { throw 'Launcher redirected a console stream to a separate file.' }
     Add-Content -LiteralPath $global:scannerTestCallsFile -Value $ArgumentList
-    [IO.File]::WriteAllText($RedirectStandardOutput, 'mocked output')
-    [IO.File]::WriteAllText($RedirectStandardError, '')
+    $journal = $env:IBSWINGTRADER_RUN_JOURNAL
+    if (-not (Test-Path -LiteralPath $journal -PathType Leaf)) { throw 'Missing journal before command start.' }
+    Add-Content -LiteralPath $journal -Value @(
+        '2026-11-04T09:15:00.0000000+00:00 [CLI] Event=Started; ProcessId=1234',
+        '2026-11-04T09:15:00.0000000+00:00 [Console] Mock output'
+    )
     if ($ArgumentList -eq 'get-candidates') {
         if ($global:scannerTestCrossesMidnight) { $global:scannerTestClock = $global:scannerTestClock.Date.AddDays(1).AddHours(5.5) }
         return [pscustomobject]@{ ExitCode = $global:scannerTestScanResult }
@@ -99,10 +104,29 @@ exit $LASTEXITCODE
         $callsPath = Join-Path $root 'calls.txt'
         $calls = $(if (Test-Path -LiteralPath $callsPath) { (Get-Content -LiteralPath $callsPath) -join ',' } else { '' })
         if ($calls -ne $case.Calls) { throw "$($case.Name): unexpected command sequence $calls" }
+        $journals = @(Get-ChildItem -LiteralPath (Join-Path $root 'logs') -File -Filter '*.log' -ErrorAction SilentlyContinue)
+        $commands = @($case.Calls.Split(',') | Where-Object { $_ })
+        if ($journals.Count -ne $commands.Count) { throw "$($case.Name): expected one journal per command." }
+        foreach ($command in $commands) {
+            $matching = @($journals | Where-Object {
+                (Get-Content -LiteralPath $_.FullName -TotalCount 1) -like "*Command=$command; Source=Scheduled;*"
+            })
+            if ($matching.Count -ne 1) { throw "$($case.Name): missing journal for $command." }
+            $content = Get-Content -LiteralPath $matching[0].FullName -Raw
+            $expectedCode = if ($command -eq 'get-candidates') { $case.Scan } else { $case.Evaluation }
+            if ($content -notmatch "(?s)Event=Attempt;.*Event=Started;.*\[Console\] Mock output.*Event=Completed;[^\r\n]*ExitCode=$expectedCode\b") {
+                throw "$($case.Name): incomplete or unordered journal for $command."
+            }
+        }
         if ($case.Name -eq 'winter-morning') {
             & $powershellExe @invoke
             $repeatCalls = (Get-Content -LiteralPath $callsPath) -join ','
             if ($LASTEXITCODE -ne 0 -or $repeatCalls -ne $case.Calls) { throw 'Duplicate exchange slot launched a second scan.' }
+            $skipped = @(Get-ChildItem -LiteralPath (Join-Path $root 'logs') -File -Filter '*.scan.log' |
+                Where-Object { (Get-Content -LiteralPath $_.FullName -Raw) -match 'Event=Skipped; Reason=This exchange slot was already claimed' })
+            if ($skipped.Count -ne 1 -or (Get-Content -LiteralPath $skipped[0].FullName -Raw) -match 'Event=Started') {
+                throw 'Duplicate slot must have a skip record without a command start.'
+            }
         }
     }
     Write-Host 'Passed exchange-time/DST decisions, UTC trigger candidates, host-zone independence, 8 mocked runner scenarios, slot deduplication and PowerShell syntax checks.'

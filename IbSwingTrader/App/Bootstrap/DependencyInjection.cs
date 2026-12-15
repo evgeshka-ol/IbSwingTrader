@@ -5,7 +5,7 @@ namespace IbSwingTrader.App.Bootstrap
     public static class DependencyInjection
     {
         public static IServiceCollection AddIbSwingTrader(
-            this IServiceCollection services)
+            this IServiceCollection services, RunJournal? journal = null)
         {
             // core settings
             services.AddSingleton<IAgentSettingsProvider>(
@@ -33,8 +33,13 @@ namespace IbSwingTrader.App.Bootstrap
             services.AddSingleton<ICompositePropertyJsonBuilder, CompositePropertyJsonBuilder>();
             services.AddSingleton<INumberTextFormatter, NumberTextFormatter>();
             services.AddSingleton<IArrayCellFormatter, ArrayCellFormatter>();
-            services.AddSingleton<IConsoleColorWriter, ConsoleColorWriter>();
-            services.AddSingleton<ITextLogger, TextLogger>();
+            services.AddSingleton<IConsoleColorWriter>(_ => new ConsoleColorWriter(journal));
+            // TextLogger journals its own messages. Its console writer only renders them.
+            services.AddSingleton<ITextLogger>(provider => new TextLogger(
+                provider.GetRequiredService<IAgentPathService>(),
+                new ConsoleColorWriter(),
+                provider.GetRequiredService<ILoggingSettingsProvider>(),
+                journal));
             services.AddSingleton<ICandidateCsvRowBuilder, CandidateCsvRowBuilder>();
             services.AddSingleton<ICandidateFileService, CandidateFileService>();
             services.AddSingleton<ICandidateResultWriter, CandidateResultWriter>();

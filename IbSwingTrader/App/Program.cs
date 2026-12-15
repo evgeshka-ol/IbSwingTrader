@@ -1,11 +1,28 @@
-﻿try
+﻿var command = args.FirstOrDefault();
+var journal = new RunJournal();
+var startedAt = DateTimeOffset.UtcNow;
+var tracksRun = command is "get-candidates" or "evaluate-candidates";
+var wrappedJournalPath = tracksRun ? Environment.GetEnvironmentVariable("IBSWINGTRADER_RUN_JOURNAL") : null;
+
+try
 {
+    if (!string.IsNullOrWhiteSpace(wrappedJournalPath))
+    {
+        journal.OpenWrapped(wrappedJournalPath);
+        RecordStart();
+    }
+
     var serviceProvider = new ServiceCollection()
-        .AddIbSwingTrader()
+        .AddIbSwingTrader(journal)
         .BuildServiceProvider();
 
     using var scope = serviceProvider.CreateScope();
     var services = scope.ServiceProvider;
+
+    if (tracksRun && !journal.IsActive)
+    {
+        OpenManualJournal(services.GetRequiredService<IAgentPathService>().GetLogsFolder());
+    }
 
     var logger = services.GetRequiredService<ITextLogger>();
 
@@ -25,8 +42,6 @@
         logger.Info("  download-fundamental-snapshot");
         return;
     }
-
-    var command = args[0];
 
     switch (command)
     {
@@ -104,38 +119,60 @@ catch (TwsConnectionException ex)
         $"ERROR | Не удалось подключиться к TWS/IB Gateway по адресу {ex.Host}:{ex.Port}. " +
         "Запустите TWS или IB Gateway и проверьте, что API-подключения разрешены и порт указан верно.";
 
-    Console.Error.WriteLine(message);
-
-    try
-    {
-        var fallbackPath = Path.Combine(AppContext.BaseDirectory, "startup-fatal.log");
-        File.AppendAllText(
-            fallbackPath,
-            $"{DateTime.UtcNow:O} {message}{Environment.NewLine}");
-    }
-    catch
-    {
-        // Ignore fallback logging failures; the console output is the primary diagnostic path.
-    }
-
-    Environment.ExitCode = 1;
+    RecordFailure(message);
 }
 catch (Exception ex)
 {
-    var message = $"FATAL STARTUP ERROR{Environment.NewLine}{ex}";
+    RecordFailure($"FATAL STARTUP ERROR{Environment.NewLine}{ex}");
+}
+finally
+{
+    if (journal.IsActive && !journal.WrapperOwnsCompletion)
+    {
+        try
+        {
+            var status = Environment.ExitCode == 0 ? "Succeeded" : "Failed";
+            journal.Write("CLI", $"Event=Completed; Status={status}; ExitCode={Environment.ExitCode}");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"Could not record run completion: {ex.Message}");
+            Environment.ExitCode = 1;
+        }
+    }
+}
+
+void RecordStart() =>
+    journal.Write("CLI", $"Event=Started; StartedAt={startedAt:O}; ProcessId={Environment.ProcessId}");
+
+void OpenManualJournal(string directory)
+{
+    journal.OpenManual(directory, command!);
+    RecordStart();
+}
+
+void RecordFailure(string message)
+{
+    Environment.ExitCode = 1;
     Console.Error.WriteLine(message);
 
     try
     {
-        var fallbackPath = Path.Combine(AppContext.BaseDirectory, "startup-fatal.log");
-        File.AppendAllText(
-            fallbackPath,
-            $"{DateTime.UtcNow:O} {message}{Environment.NewLine}{Environment.NewLine}");
-    }
-    catch
-    {
-        // Ignore fallback logging failures; the console output is the primary diagnostic path.
-    }
+        if (tracksRun)
+        {
+            if (!journal.IsActive && string.IsNullOrWhiteSpace(wrappedJournalPath))
+                OpenManualJournal(Path.Combine(AppContext.BaseDirectory, "logs"));
 
-    Environment.ExitCode = 1;
+            journal.Write("ERROR", message);
+        }
+        else
+        {
+            var fallbackPath = Path.Combine(AppContext.BaseDirectory, "startup-fatal.log");
+            File.AppendAllText(fallbackPath, $"{DateTime.UtcNow:O} {message}{Environment.NewLine}");
+        }
+    }
+    catch (Exception ex)
+    {
+        Console.Error.WriteLine($"Could not record run failure: {ex.Message}");
+    }
 }

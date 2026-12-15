@@ -1,9 +1,12 @@
 
+using System.Text;
+
 namespace IbSwingTrader.Infrastructure.Logging
 {
-    public class ConsoleColorWriter : IConsoleColorWriter
+    public class ConsoleColorWriter(RunJournal? journal = null) : IConsoleColorWriter
     {
         private static readonly Lock _lock = new();
+        private readonly StringBuilder _line = new();
 
         public void Write(string text, ConsoleColor? color = null)
         {
@@ -16,6 +19,9 @@ namespace IbSwingTrader.Infrastructure.Logging
 
                 Console.Write(text);
                 Console.ForegroundColor = oldColor;
+
+                if (journal?.IsActive == true)
+                    _line.Append(text);
             }
         }
 
@@ -30,6 +36,13 @@ namespace IbSwingTrader.Infrastructure.Logging
 
                 Console.WriteLine(text);
                 Console.ForegroundColor = oldColor;
+
+                if (journal?.IsActive == true)
+                {
+                    _line.Append(text);
+                    journal.Write("Console", _line.ToString());
+                    _line.Clear();
+                }
             }
         }
     }

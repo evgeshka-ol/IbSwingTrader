@@ -8,17 +8,20 @@ namespace IbSwingTrader.Infrastructure.Logging
         private readonly string _logFilePath;
         private readonly IConsoleColorWriter _console;
         private readonly LoggingSettings _settings;
+        private readonly RunJournal? _journal;
         private readonly Lock _fileLock = new();
 
         public TextLogger(
             IAgentPathService pathService,
             IConsoleColorWriter console,
-            ILoggingSettingsProvider loggingSettingsProvider)
+            ILoggingSettingsProvider loggingSettingsProvider,
+            RunJournal? journal = null)
         {
             _console = console;
             _settings = loggingSettingsProvider.Get();
+            _journal = journal;
 
-            if (_settings.EnableFileLogging)
+            if (_journal?.IsActive != true && _settings.EnableFileLogging)
             {
                 var logsFolder = pathService.GetLogsFolder();
                 Directory.CreateDirectory(logsFolder);
@@ -38,7 +41,7 @@ namespace IbSwingTrader.Infrastructure.Logging
             if (ShouldWriteToConsole(LogLevel.Info))
                 _console.WriteLine();
 
-            if (ShouldWriteToFile(LogLevel.Info))
+            if (_journal?.IsActive != true && ShouldWriteToFile(LogLevel.Info))
                 AppendRawLine(string.Empty);
         }
 
@@ -84,7 +87,12 @@ namespace IbSwingTrader.Infrastructure.Logging
             if (ShouldWriteToConsole(level))
                 _console.WriteLine(consoleLine, GetConsoleColor(color));
 
-            if (ShouldWriteToFile(level))
+            if (_journal?.IsActive == true)
+            {
+                if (ShouldWriteToConsole(level) || ShouldWriteToFile(level))
+                    _journal.Write(levelName, message);
+            }
+            else if (ShouldWriteToFile(level))
                 AppendRawLine(fileLine);
         }
 
@@ -106,7 +114,14 @@ namespace IbSwingTrader.Infrastructure.Logging
                     _console.WriteLine(block, GetConsoleColor(color));
             }
 
-            if (ShouldWriteToFile(level))
+            if (_journal?.IsActive == true)
+            {
+                if (ShouldWriteToConsole(level) || ShouldWriteToFile(level))
+                    _journal.Write(levelName, string.IsNullOrEmpty(block)
+                        ? title
+                        : $"{title}{Environment.NewLine}{block}");
+            }
+            else if (ShouldWriteToFile(level))
             {
                 AppendRawLine(fileHeader);
 
