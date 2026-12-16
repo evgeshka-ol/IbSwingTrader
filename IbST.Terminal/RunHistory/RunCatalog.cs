@@ -5,6 +5,7 @@ using static IbST.Terminal.RunHistory.JournalText;
 namespace IbST.Terminal.RunHistory;
 
 internal sealed record LogFile(string Path, string Source);
+internal sealed record RunHistoryProgress(RunEntry[] Entries, int FilesRead, int TotalFiles);
 internal sealed record RunEntry(string Key, string Command, string? Origin, DateTime? Slot,
     DateTimeOffset? Started, DateTimeOffset? Finished, string Status, int? ExitCode,
     LogFile[] Files, string? Reason = null, bool EvaluationSkipped = false, DateTimeOffset? Attempted = null)
@@ -20,23 +21,82 @@ internal sealed class RunCatalog(string dataFolder)
     private ScanSchedule? _schedule;
     private DateTimeOffset _nextScheduleRead;
 
-    public RunEntry[] Read(DateTimeOffset now, CancellationToken cancellation)
+    public RunEntry[] Read(DateTimeOffset now, CancellationToken cancellation,
+        Action<RunHistoryProgress>? reportProgress = null)
     {
         var applicationLogs = Path.Combine(dataFolder, "logs");
-        if (now >= _nextScheduleRead)
+        if (reportProgress is null)
+            RefreshSchedule(applicationLogs, now);
+
+        var scheduledFolders = ScheduledFolders(applicationLogs);
+        var statusPaths = scheduledFolders.SelectMany(dir => Enumerate(dir, "*.status.log"));
+        var unifiedPaths = scheduledFolders.Prepend(applicationLogs).Distinct(StringComparer.OrdinalIgnoreCase)
+            .SelectMany(dir => Enumerate(dir, "run-*.log"));
+        var legacyPaths = Enumerate(applicationLogs, "log-*.log");
+        var unified = new List<Probe>();
+        var legacy = new List<Probe>();
+        var status = new List<Probe>();
+        if (reportProgress is null)
         {
-            _schedule = ScanSchedule.Read(applicationLogs);
-            _nextScheduleRead = now.AddMinutes(1);
+            status.AddRange(ReadProbes(statusPaths, cancellation));
+            unified.AddRange(ReadProbes(unifiedPaths, cancellation));
+            legacy.AddRange(ReadProbes(legacyPaths, cancellation));
+        }
+        else
+        {
+            var files = unifiedPaths.OrderByDescending(File.GetLastWriteTimeUtc)
+                .Select(path => (Path: path, Entries: unified))
+                .Concat(NewestFirst(statusPaths).Select(path => (Path: path, Entries: status)))
+                .Concat(NewestFirst(legacyPaths).Select(path => (Path: path, Entries: legacy)))
+                .ToArray();
+            var interval = Stopwatch.StartNew();
+            Publish(0);
+            for (var index = 0; index < files.Length; index++)
+            {
+                var (path, entries) = files[index];
+                entries.AddRange(ReadProbes([path], cancellation));
+                if (index == 0 || interval.ElapsedMilliseconds >= 250 || index == files.Length - 1)
+                    Publish(index + 1);
+            }
+
+            RefreshSchedule(applicationLogs, now);
+            var additional = ScheduledFolders(applicationLogs).Except(scheduledFolders, StringComparer.OrdinalIgnoreCase)
+                .ToArray();
+            status.AddRange(ReadProbes(additional.SelectMany(dir => Enumerate(dir, "*.status.log")), cancellation));
+            unified.AddRange(ReadProbes(additional.Where(dir =>
+                    !string.Equals(dir, applicationLogs, StringComparison.OrdinalIgnoreCase))
+                .SelectMany(dir => Enumerate(dir, "run-*.log")), cancellation));
+            scheduledFolders = [.. scheduledFolders, .. additional];
+
+            void Publish(int read)
+            {
+                cancellation.ThrowIfCancellationRequested();
+                reportProgress?.Invoke(new RunHistoryProgress(BuildEntries(unified, legacy, status, now), read, files.Length));
+                interval.Restart();
+            }
         }
 
-        var scheduledFolders = new[] { Path.Combine(applicationLogs, "scheduled-scans"), _schedule?.LogsFolder }
-            .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
-        var unified = ReadProbes(scheduledFolders.Prepend(applicationLogs), "run-*.log", cancellation).ToArray();
-        var legacy = ReadProbes([applicationLogs], "log-*.log", cancellation)
-            .Where(item => !item.Excluded && item.First is not null).ToList();
-        var status = ReadProbes(scheduledFolders, "*.status.log", cancellation).ToArray();
+        return BuildEntries(unified, legacy, status, now, scheduledFolders);
+    }
 
+    private void RefreshSchedule(string applicationLogs, DateTimeOffset now)
+    {
+        if (now < _nextScheduleRead)
+            return;
+        _schedule = ScanSchedule.Read(applicationLogs);
+        _nextScheduleRead = now.AddMinutes(1);
+    }
+
+    private string[] ScheduledFolders(string applicationLogs) =>
+        new[] { Path.Combine(applicationLogs, "scheduled-scans"), _schedule?.LogsFolder }
+            .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+
+    private RunEntry[] BuildEntries(List<Probe> unified, List<Probe> legacyProbes, List<Probe> status,
+        DateTimeOffset now, string[]? scheduledFolders = null)
+    {
         using var activeProcesses = new ActiveProcesses();
+        var schedule = scheduledFolders is null ? null : _schedule;
+        var legacy = legacyProbes.Where(item => !item.Excluded && item.First is not null).ToList();
         var runs = unified.Select(item => ToRun(item, activeProcesses, now)).OfType<RunEntry>().ToList();
         foreach (var journal in status)
             AddLegacyScheduled(journal, legacy, runs, activeProcesses);
@@ -44,7 +104,7 @@ internal sealed class RunCatalog(string dataFolder)
         foreach (var journal in legacy)
         {
             var command = journal.Command;
-            var slot = journal.First is { } first ? _schedule?.FindSlot(first) : null;
+            var slot = journal.First is { } first ? schedule?.FindSlot(first) : null;
             var inferred = command is null && slot is not null;
             if (inferred)
                 command = "get-candidates";
@@ -57,7 +117,7 @@ internal sealed class RunCatalog(string dataFolder)
                 [new LogFile(journal.Path, "CLI")], inferred ? "Command inferred from the scheduled window." : null));
         }
 
-        if (_schedule is not null)
+        if (schedule is not null && scheduledFolders is not null)
         {
             var observed = runs.Where(run => run.Slot.HasValue).Select(run => run.Slot!.Value).ToHashSet();
             // The slot claim proves the wrapper reached its start path even if the journal is unavailable.
@@ -66,7 +126,7 @@ internal sealed class RunCatalog(string dataFolder)
                 if (ReadSlot(Path.GetFileNameWithoutExtension(path)) is { } claimed)
                     observed.Add(claimed);
 
-            foreach (var slot in _schedule.ElapsedSlots(now).Where(slot => !observed.Contains(slot)))
+            foreach (var slot in schedule.ElapsedSlots(now).Where(slot => !observed.Contains(slot)))
                 runs.Add(new RunEntry($"missed:{slot:O}", "get-candidates", "Scheduled", slot,
                     null, null, "Missed", null, []));
         }
@@ -74,10 +134,9 @@ internal sealed class RunCatalog(string dataFolder)
         return runs.OrderByDescending(run => run.SortTime).ThenBy(run => run.Key, StringComparer.Ordinal).ToArray();
     }
 
-    private IEnumerable<Probe> ReadProbes(IEnumerable<string> dirs, string pattern, CancellationToken cancellation)
+    private IEnumerable<Probe> ReadProbes(IEnumerable<string> paths, CancellationToken cancellation)
     {
-        foreach (var dir in dirs.Distinct(StringComparer.OrdinalIgnoreCase))
-        foreach (var path in Enumerate(dir, pattern))
+        foreach (var path in paths)
         {
             cancellation.ThrowIfCancellationRequested();
             if (!_probes.TryGetValue(path, out var probe))
@@ -100,6 +159,9 @@ internal sealed class RunCatalog(string dataFolder)
 
     private static IEnumerable<string> Enumerate(string folder, string pattern) =>
         Directory.Exists(folder) ? Directory.EnumerateFiles(folder, pattern) : [];
+
+    private static IOrderedEnumerable<string> NewestFirst(IEnumerable<string> paths) =>
+        paths.OrderByDescending(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase);
 
     private static RunEntry? ToRun(Probe item, ActiveProcesses activeProcesses, DateTimeOffset now)
     {
@@ -216,6 +278,9 @@ internal sealed class RunCatalog(string dataFolder)
     private sealed class Probe(string path)
     {
         private readonly JournalTail _tail = new();
+        private readonly bool _legacyApplication =
+            System.IO.Path.GetFileName(path).StartsWith("log-", StringComparison.OrdinalIgnoreCase);
+        private readonly bool _legacyWrapper = path.EndsWith(".status.log", StringComparison.OrdinalIgnoreCase);
         private string? _marker;
         private string? _explicitCommand;
         private bool _otherCommand;
@@ -254,17 +319,33 @@ internal sealed class RunCatalog(string dataFolder)
         {
             if (line.Length == 0)
                 return;
+
+            if (First is not null && !_legacyWrapper)
+            {
+                if (_legacyApplication &&
+                    !line.Contains("Command=", StringComparison.OrdinalIgnoreCase) &&
+                    !line.Contains("Evaluation dataset cleaned by candidate group:", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (_explicitCommand is null)
+                        ReadLegacyMarker(line);
+                    return;
+                }
+
+                if (!_legacyApplication && !line.Contains("] Event=", StringComparison.Ordinal))
+                    return;
+            }
+
             var (time, source, message) = ParseLine(line);
             First ??= time;
             if (message.StartsWith("Event=", StringComparison.Ordinal) && source is "CLI" or "Wrapper")
             {
                 ReadEvent(message, time);
             }
-            else if (path.EndsWith(".status.log", StringComparison.OrdinalIgnoreCase))
+            else if (_legacyWrapper)
             {
                 ReadLegacyStatus(message, time);
             }
-            else if (path.EndsWith(".log", StringComparison.OrdinalIgnoreCase) && _explicitCommand is null)
+            else if (_legacyApplication && _explicitCommand is null)
             {
                 ReadLegacyCommand(message);
             }
@@ -344,10 +425,18 @@ internal sealed class RunCatalog(string dataFolder)
             }
             else if (message.Contains("Evaluation dataset cleaned by candidate group:", StringComparison.OrdinalIgnoreCase))
                 _otherCommand = true;
-            else if (message.Contains("CandidateFinder", StringComparison.Ordinal))
+            else
+                ReadLegacyMarker(message);
+        }
+
+        private void ReadLegacyMarker(string message)
+        {
+            if (_marker == "get-candidates" || _otherCommand)
+                return;
+            if (message.Contains("CandidateFinder", StringComparison.Ordinal))
                 _marker = "get-candidates";
-            else if (message.Contains("Evaluation", StringComparison.OrdinalIgnoreCase))
-                _marker ??= "evaluate-candidates";
+            else if (_marker is null && message.Contains("Evaluation", StringComparison.OrdinalIgnoreCase))
+                _marker = "evaluate-candidates";
         }
 
         private static int? ReadInt(string? text) =>

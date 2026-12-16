@@ -47,8 +47,12 @@
     <TabControl x:Name="WorkspaceTabs" Grid.Column="1" Margin="16,10,16,16" SelectedIndex="0"
                 SelectionChanged="RememberTab">
       <TabItem x:Name="RunLogTab" Header="Run Log">
-        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="4,12,4,0">
-          <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+        <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
+          <ProgressBar x:Name="HistoryProgress" Height="4" MinHeight="4"
+                       HorizontalAlignment="Stretch" IsVisible="False"
+                       Background="#DCE8ED" Foreground="#007F83"
+                       AutomationProperties.Name="Run history loading progress" />
+          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="4,12,4,10">
             <StackPanel Spacing="4">
               <TextBlock x:Name="RunStartedText" />
               <TextBlock x:Name="RunFinishedText" />
@@ -57,7 +61,7 @@
             <Button x:Name="CurrentRunButton" Grid.Column="1" Content="Go to current run"
                     Click="ShowCurrentRun" IsVisible="False" VerticalAlignment="Top" />
           </Grid>
-          <Grid Grid.Row="1" ColumnDefinitions="116,94,100,*" Background="#E9EFF6">
+          <Grid Grid.Row="2" ColumnDefinitions="116,94,100,*" Background="#E9EFF6" Margin="4,0">
             <Button x:Name="TimeHeader" Tag="Time" Content="Time (ET)" Click="SortRunLog" />
             <Button x:Name="StageHeader" Grid.Column="1" Tag="Stage" Content="Stage" Click="SortRunLog" />
             <Button x:Name="SourceHeader" Grid.Column="2" Tag="Source" Content="Source" Click="SortRunLog" />
@@ -71,9 +75,9 @@
               </Style>
             </Grid.Styles>
           </Grid>
-          <Button Grid.Row="2" Content="Reset order" Click="ResetRunLogOrder"
-                  HorizontalAlignment="Right" Margin="0,6" />
-          <ListBox x:Name="RunLogRows" Grid.Row="3" Background="White"
+          <Button Grid.Row="3" Content="Reset order" Click="ResetRunLogOrder"
+                  HorizontalAlignment="Right" Margin="4,6" />
+          <ListBox x:Name="RunLogRows" Grid.Row="4" Background="White" Margin="4,0"
                    AutomationProperties.Name="Run log messages"
                    SelectionChanged="SelectLogRow" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.Styles>
@@ -101,8 +105,8 @@
               </DataTemplate>
             </ListBox.ItemTemplate>
           </ListBox>
-          <TextBox x:Name="RunLogMessage" Grid.Row="4" IsReadOnly="True" TextWrapping="Wrap"
-                   Margin="0,8,0,0" MaxHeight="110" IsVisible="False"
+          <TextBox x:Name="RunLogMessage" Grid.Row="5" IsReadOnly="True" TextWrapping="Wrap"
+                   Margin="4,8,4,0" MaxHeight="110" IsVisible="False"
                    AutomationProperties.Name="Selected log message" />
         </Grid>
       </TabItem>

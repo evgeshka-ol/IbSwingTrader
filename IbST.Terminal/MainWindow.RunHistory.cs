@@ -15,9 +15,11 @@ public sealed partial class MainWindow
     private readonly Dictionary<string, TreeViewItem> _historyNodes = new(StringComparer.Ordinal);
     private readonly HashSet<string> _expandedHistoryNodes = new(StringComparer.Ordinal);
     private CancellationTokenSource? _historyRefresh;
+    private CancellationTokenSource? _logRefresh;
+    private bool _loadingHistory;
+    private bool _followLatest;
     private RunEntry[] _runs = [];
     private string? _selectedRun;
-    private RunLogReader _logReader = new();
     private LogRow[] _logRows = [];
     private LogRow[] _displayRows = [];
     private bool _restoringTree;
@@ -28,6 +30,11 @@ public sealed partial class MainWindow
     private void StartRunHistory()
     {
         _historyRefresh?.Cancel();
+        _loadingHistory = _dataFolder is not null;
+        _followLatest = true;
+        HistoryProgress.IsVisible = _loadingHistory;
+        HistoryProgress.IsIndeterminate = true;
+        HistoryProgress.Value = 0;
         _runs = [];
         _activeRun = null;
         _historyNodes.Clear();
@@ -48,29 +55,28 @@ public sealed partial class MainWindow
     private async Task RefreshRunHistory(RunCatalog catalog, CancellationTokenSource refresh)
     {
         var cancellation = refresh.Token;
+        Action<RunHistoryProgress>? reportProgress = progress =>
+            Dispatcher.UIThread.InvokeAsync(() => ApplyHistoryProgress(progress, refresh),
+                DispatcherPriority.Background).GetAwaiter().GetResult();
         try
         {
             while (!cancellation.IsCancellationRequested)
             {
                 try
                 {
-                    var entries = await Task.Run(() => catalog.Read(DateTimeOffset.UtcNow, cancellation), cancellation);
+                    var entries = await Task.Run(
+                        () => catalog.Read(DateTimeOffset.UtcNow, cancellation, reportProgress), cancellation);
                     cancellation.ThrowIfCancellationRequested();
                     UpdateHistory(entries);
-                    if (CurrentEntry() is { } entry)
-                    {
-                        var reader = _logReader;
-                        var rows = await Task.Run(() => reader.Read(entry, cancellation), cancellation);
-                        cancellation.ThrowIfCancellationRequested();
-                        if (rows is not null && ReferenceEquals(reader, _logReader))
-                        {
-                            _logRows = rows;
-                            ShowLogRows(preservePosition: true);
-                        }
-                    }
+                    EndHistoryLoading();
+                    reportProgress = null;
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
                 {
+                    if (cancellation.IsCancellationRequested)
+                        break;
+                    EndHistoryLoading();
+                    reportProgress = null;
                     HistoryStatus.Text = $"Could not read run history. {ex.Message}";
                 }
 
@@ -83,7 +89,72 @@ public sealed partial class MainWindow
         finally
         {
             if (ReferenceEquals(_historyRefresh, refresh))
+            {
                 _historyRefresh = null;
+                EndHistoryLoading();
+            }
+            refresh.Dispose();
+        }
+    }
+
+    private void ApplyHistoryProgress(RunHistoryProgress progress, CancellationTokenSource refresh)
+    {
+        if (!ReferenceEquals(refresh, _historyRefresh) || refresh.IsCancellationRequested || !_loadingHistory)
+            return;
+
+        HistoryProgress.IsIndeterminate = progress.TotalFiles == 0;
+        HistoryProgress.Maximum = Math.Max(progress.TotalFiles, 1);
+        HistoryProgress.Value = progress.FilesRead;
+        UpdateHistory(progress.Entries);
+        HistoryStatus.Text = progress.TotalFiles == 0 ? "Loading run history…" :
+            $"Loading run history… {progress.FilesRead:N0} / {progress.TotalFiles:N0} journals";
+    }
+
+    private void EndHistoryLoading()
+    {
+        if (!_loadingHistory)
+            return;
+        _loadingHistory = false;
+        HistoryProgress.IsVisible = false;
+        ShowHistoryStatus();
+        ShowRunSummary();
+    }
+
+    private async Task RefreshRunLog(CancellationTokenSource refresh)
+    {
+        var cancellation = refresh.Token;
+        var reader = new RunLogReader();
+        try
+        {
+            while (!cancellation.IsCancellationRequested && CurrentEntry() is { } entry)
+            {
+                try
+                {
+                    var rows = await Task.Run(() => reader.Read(entry, cancellation), cancellation);
+                    cancellation.ThrowIfCancellationRequested();
+                    if (rows is not null)
+                    {
+                        _logRows = rows;
+                        ShowLogRows(preservePosition: true);
+                        ShowRunSummary();
+                    }
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    if (!cancellation.IsCancellationRequested)
+                        RunDescription.Text = $"Could not read the run log. {ex.Message}";
+                }
+
+                await Task.Delay(TimeSpan.FromSeconds(1), cancellation);
+            }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        finally
+        {
+            if (ReferenceEquals(_logRefresh, refresh))
+                _logRefresh = null;
             refresh.Dispose();
         }
     }
@@ -98,7 +169,8 @@ public sealed partial class MainWindow
             SelectRun(null);
 
         var latest = _runs.FirstOrDefault(entry => entry.Started is not null);
-        if (_selectedRun is null && latest is not null)
+        if (latest is not null && (_selectedRun is null ||
+            (_loadingHistory && _followLatest && latest.Key != _selectedRun)))
         {
             SelectRun(latest.Key);
             changed = true;
@@ -107,11 +179,14 @@ public sealed partial class MainWindow
         if (changed)
             RebuildHistoryTree();
 
-        HistoryStatus.Text = _runs.Length == 0 ? "No run history found." :
-            HistoryTree.Items.Count == 0 ? "No dates match the filter." : null;
+        if (!_loadingHistory)
+            ShowHistoryStatus();
         _activeRun = _runs.FirstOrDefault(entry => entry.Status == "Running")?.Key;
         ShowRunSummary();
     }
+
+    private void ShowHistoryStatus() => HistoryStatus.Text = _dataFolder is null ? "Choose a data folder in Settings." :
+        _runs.Length == 0 ? "No run history found." : HistoryTree.Items.Count == 0 ? "No dates match the filter." : null;
 
     private RunEntry? CurrentEntry() => _runs.FirstOrDefault(entry => entry.Key == _selectedRun);
 
@@ -158,7 +233,8 @@ public sealed partial class MainWindow
 
             var target = _selectedRun is not null ? _historyNodes.GetValueOrDefault(_selectedRun) : null;
             HistoryTree.SelectedItem = target;
-            HistoryStatus.Text = HistoryTree.Items.Count == 0 && filter.Length != 0 ? "No dates match the filter." : null;
+            if (!_loadingHistory)
+                ShowHistoryStatus();
         }
         finally
         {
@@ -236,17 +312,24 @@ public sealed partial class MainWindow
         if (_restoringTree || HistoryTree.SelectedItem is not TreeViewItem { Tag: string key })
             return;
 
-        SelectRun(key);
+        _followLatest = false;
+        if (key != _selectedRun)
+            SelectRun(key);
         WorkspaceTabs.SelectedItem = RunLogTab;
     }
 
     private void SelectRun(string? key)
     {
+        _logRefresh?.Cancel();
         _selectedRun = key;
-        _logReader = new RunLogReader();
         _logRows = [];
         ShowLogRows(preservePosition: false);
         ShowRunSummary();
+        if (key is not null)
+        {
+            _logRefresh = new CancellationTokenSource();
+            _ = RefreshRunLog(_logRefresh);
+        }
     }
 
     private void ShowCurrentRun(object? sender, RoutedEventArgs e)
@@ -255,6 +338,7 @@ public sealed partial class MainWindow
             return;
         if (!_historyNodes.ContainsKey(_activeRun))
             HistoryFilter.Text = string.Empty;
+        _followLatest = false;
         SelectRun(_activeRun);
         RebuildHistoryTree();
         WorkspaceTabs.SelectedItem = RunLogTab;
@@ -270,7 +354,7 @@ public sealed partial class MainWindow
             ? $"Finished  {DisplayTime(end)} · {entry.Status}{detail}"
             : $"Finished  {entry?.Status ?? "—"}{detail}";
         var planned = entry is { Started: null, Slot: { } slot } ? $"Scheduled for {DisplayTime(JournalText.FromExchange(slot))}." : null;
-        RunDescription.Text = entry is null ? "Select a run to view its log." :
+        RunDescription.Text = entry is null ? _loadingHistory ? "Loading run history…" : "Select a run to view its log." :
             string.Join("  ", new[] { planned, entry.Reason }.OfType<string>());
     }
 

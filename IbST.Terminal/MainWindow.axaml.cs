@@ -172,6 +172,7 @@ public sealed partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _historyRefresh?.Cancel();
+        _logRefresh?.Cancel();
         if (_saveWindowSize && _dataFolder is not null && WindowState == WindowState.Normal)
         {
             try
