@@ -19,6 +19,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         WorkspaceTabs.Items.Remove(SettingsTab);
         RestoreWorkspace();
+        Opened += (_, _) => StartRunHistory();
     }
 
     private void RestoreWorkspace()
@@ -152,12 +153,15 @@ public sealed partial class MainWindow : Window
             _settings.SaveWorkspace(projectFolder, CurrentWindowPreferences());
             _settings.SaveProjectFolder(projectFolder);
 
+            var folderChanged = !string.Equals(_projectFolder, projectFolder, StringComparison.OrdinalIgnoreCase);
             _projectFolder = projectFolder;
             _saveWindowSize = true;
             _settingsWarning = null;
             ProjectFolderInput.Text = projectFolder;
             SettingsStatus.Text = "Project folder saved.";
             ShowProjectFolder();
+            if (folderChanged)
+                StartRunHistory();
         }
         catch (Exception ex) when (IsSettingsError(ex))
         {
@@ -167,6 +171,7 @@ public sealed partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _historyRefresh?.Cancel();
         if (_saveWindowSize && _projectFolder is not null && WindowState == WindowState.Normal)
         {
             try

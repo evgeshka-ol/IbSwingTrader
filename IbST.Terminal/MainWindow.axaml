@@ -15,13 +15,23 @@
     </Style>
   </Window.Styles>
 
-  <Grid ColumnDefinitions="242,*">
+  <Grid ColumnDefinitions="282,*">
     <Border Background="#162335" Padding="18,22,18,16">
       <Grid RowDefinitions="Auto,*,Auto">
         <TextBlock Text="Run History"
                    FontSize="16" FontWeight="SemiBold" Foreground="#F1F5F9" />
-        <TextBlock Grid.Row="1" Text="History is unavailable."
-                   Margin="0,14,0,0" Foreground="#BECBDC" />
+        <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" Margin="0,14,0,12">
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBox x:Name="HistoryFilter" Watermark="Filter by date"
+                     AutomationProperties.Name="Filter run history by date" TextChanged="FilterHistory" />
+            <Button Grid.Column="1" Content="×" Click="ClearHistoryFilter"
+                    AutomationProperties.Name="Clear date filter" ToolTip.Tip="Clear date filter" />
+          </Grid>
+          <TreeView x:Name="HistoryTree" Grid.Row="1" Margin="0,10,0,0"
+                    RequestedThemeVariant="Dark" Background="Transparent" Foreground="#F1F5F9"
+                    AutomationProperties.Name="Run history" SelectionChanged="SelectHistoryEntry" />
+          <TextBlock x:Name="HistoryStatus" Grid.Row="2" Foreground="#BECBDC" TextWrapping="Wrap" />
+        </Grid>
         <StackPanel Grid.Row="2" Spacing="8">
           <TextBlock x:Name="ProjectFolderStatus" Foreground="#BECBDC" FontSize="12"
                      TextTrimming="CharacterEllipsis" />
@@ -34,8 +44,65 @@
 
     <TabControl x:Name="WorkspaceTabs" Grid.Column="1" Margin="16,10,16,16" SelectedIndex="0"
                 SelectionChanged="RememberTab">
-      <TabItem Header="Run Log">
-        <TextBlock Classes="workspace-status" Text="Run logs are unavailable." />
+      <TabItem x:Name="RunLogTab" Header="Run Log">
+        <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Margin="4,12,4,0">
+          <Grid ColumnDefinitions="*,Auto" Margin="0,0,0,10">
+            <StackPanel Spacing="4">
+              <TextBlock x:Name="RunStartedText" />
+              <TextBlock x:Name="RunFinishedText" />
+              <TextBlock x:Name="RunDescription" Foreground="#526179" TextWrapping="Wrap" />
+            </StackPanel>
+            <Button x:Name="CurrentRunButton" Grid.Column="1" Content="Go to current run"
+                    Click="ShowCurrentRun" IsVisible="False" VerticalAlignment="Top" />
+          </Grid>
+          <Grid Grid.Row="1" ColumnDefinitions="116,94,100,*" Background="#E9EFF6">
+            <Button x:Name="TimeHeader" Tag="Time" Content="Time (ET)" Click="SortRunLog" />
+            <Button x:Name="StageHeader" Grid.Column="1" Tag="Stage" Content="Stage" Click="SortRunLog" />
+            <Button x:Name="SourceHeader" Grid.Column="2" Tag="Source" Content="Source" Click="SortRunLog" />
+            <Button x:Name="MessageHeader" Grid.Column="3" Tag="Message" Content="Message" Click="SortRunLog" />
+            <Grid.Styles>
+              <Style Selector="Button">
+                <Setter Property="Background" Value="Transparent" />
+                <Setter Property="HorizontalAlignment" Value="Stretch" />
+                <Setter Property="HorizontalContentAlignment" Value="Left" />
+                <Setter Property="Padding" Value="8,5" />
+              </Style>
+            </Grid.Styles>
+          </Grid>
+          <Button Grid.Row="2" Content="Reset order" Click="ResetRunLogOrder"
+                  HorizontalAlignment="Right" Margin="0,6" />
+          <ListBox x:Name="RunLogRows" Grid.Row="3" Background="White"
+                   AutomationProperties.Name="Run log messages"
+                   SelectionChanged="SelectLogRow" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+            <ListBox.Styles>
+              <Style Selector="ListBoxItem">
+                <Setter Property="Height" Value="28" />
+                <Setter Property="MinHeight" Value="28" />
+                <Setter Property="Padding" Value="0" />
+                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+              </Style>
+            </ListBox.Styles>
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <Grid ColumnDefinitions="116,94,100,*">
+                  <TextBlock Text="{ReflectionBinding TimeText}" />
+                  <TextBlock Grid.Column="1" Text="{ReflectionBinding Stage}" />
+                  <TextBlock Grid.Column="2" Text="{ReflectionBinding Source}" />
+                  <TextBlock Grid.Column="3" Text="{ReflectionBinding Message}" TextTrimming="CharacterEllipsis" />
+                  <Grid.Styles>
+                    <Style Selector="TextBlock">
+                      <Setter Property="Margin" Value="8,0,5,0" />
+                      <Setter Property="VerticalAlignment" Value="Center" />
+                    </Style>
+                  </Grid.Styles>
+                </Grid>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+          <TextBox x:Name="RunLogMessage" Grid.Row="4" IsReadOnly="True" TextWrapping="Wrap"
+                   Margin="0,8,0,0" MaxHeight="110" IsVisible="False"
+                   AutomationProperties.Name="Selected log message" />
+        </Grid>
       </TabItem>
       <TabItem Header="Watchlist">
         <TextBlock Classes="workspace-status" Text="Watchlist data is unavailable." />
