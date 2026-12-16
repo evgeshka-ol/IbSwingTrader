@@ -67,7 +67,9 @@ public sealed partial class ReportView : UserControl
         _refresh = new CancellationTokenSource();
         if (_snapshot is not null)
             QueueViewUpdate();
-        _ = RefreshReport(_path, ReportDefinition.For(_kind), _refresh);
+        _ = RefreshReport(_path, ReportDefinition.For(_kind), _archiveDate, _refresh);
+        if (ArchiveControls.IsVisible && _archiveDate is null && _archiveIndex is null)
+            _ = LoadArchiveDates();
     }
 
     internal void Pause()
@@ -76,6 +78,8 @@ public sealed partial class ReportView : UserControl
         _refresh?.Cancel();
         _refresh = null;
         _filter?.Cancel();
+        _archiveIndex?.Cancel();
+        _archiveIndex = null;
         ClearPreview();
         ReadingReport.IsVisible = false;
     }
@@ -84,6 +88,7 @@ public sealed partial class ReportView : UserControl
     {
         _dataFolder = dataFolder;
         _kind = kind;
+        ResetArchives();
         _snapshot = null;
         _defaultSort = [];
         _sort = null;
@@ -107,9 +112,7 @@ public sealed partial class ReportView : UserControl
         }
         SearchInput.Text = "";
         UpdatedText.Text = null;
-        _path = dataFolder is null ? null : Path.Combine(dataFolder, ReportDefinition.For(kind).RelativePath);
-        SourceText.Text = _path;
-        ToolTip.SetTip(SourceText, _path);
+        SetSource(dataFolder is null ? null : Path.Combine(dataFolder, ReportDefinition.For(kind).RelativePath));
         if (dataFolder is not null)
         {
             try
@@ -125,7 +128,8 @@ public sealed partial class ReportView : UserControl
         ShowStatus();
     }
 
-    private async Task RefreshReport(string path, ReportDefinition definition, CancellationTokenSource refresh)
+    private async Task RefreshReport(string path, ReportDefinition definition, DateOnly? archiveDate,
+        CancellationTokenSource refresh)
     {
         var cancellation = refresh.Token;
         var dataFolder = _dataFolder!;
@@ -151,7 +155,7 @@ public sealed partial class ReportView : UserControl
                             : null;
                         var read = await Task.Run(() =>
                         {
-                            var snapshot = CsvReportReader.Read(path, definition, version, cancellation, reportRows);
+                            var snapshot = CsvReportReader.Read(path, definition, version, cancellation, reportRows, archiveDate);
                             var defaults = ReportOrdering.ReadDefaults(dataFolder, kind);
                             return (Snapshot: snapshot, Defaults: defaults);
                         }, cancellation);
@@ -520,8 +524,14 @@ public sealed partial class ReportView : UserControl
 
         try
         {
-            _settings.SaveReportLayout(_dataFolder, _kind.ToString(), updated);
-            _savedLayout = _appliedLayout = updated;
+            var combined = new ReportLayout(
+                [.. updated.ColumnOrder.Concat(_savedLayout?.ColumnOrder ?? []).Distinct(StringComparer.OrdinalIgnoreCase)],
+                new Dictionary<string, double>(_savedLayout?.ColumnWidths ?? [], StringComparer.OrdinalIgnoreCase));
+            foreach (var (column, width) in updated.ColumnWidths)
+                combined.ColumnWidths[column] = width;
+            _settings.SaveReportLayout(_dataFolder, _kind.ToString(), combined);
+            _savedLayout = combined;
+            _appliedLayout = updated;
             _layoutError = null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)

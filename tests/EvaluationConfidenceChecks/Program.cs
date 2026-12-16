@@ -202,8 +202,7 @@ try
     await csv.WriteAsync(output, [refreshed]);
 
     // Use the shipped configuration: its legacy ordered-values list caused Other before ReversalHook.
-    var settingsPath = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,
-        "../../../../../IbSwingTrader/agentsettings.json"));
+    var settingsPath = Path.Combine(AppContext.BaseDirectory, "agentsettings.json");
     var reportSettings = new IbSwingTrader.Infrastructure.Settings.AgentSettingsProvider(settingsPath)
         .Get().BuildEvaluationDataset;
     reportSettings.MinScanTime = new DateTime(2099, 1, 1);
@@ -312,7 +311,8 @@ try
             new ReportSortSettings(rollingSettings), new Verdict(), new SilentLogger());
         var failed = false;
         try { await failing.UpsertAsync([]); } catch (IOException) { failed = true; }
-        Check(failed && before.SequenceEqual(await File.ReadAllBytesAsync(output)),
+        var after = await File.ReadAllBytesAsync(output);
+        Check(failed && before.SequenceEqual(after),
             "Archive/current write failure leaves the original current report intact");
         Check((await csv.ReadAsync(archivePath)).Count == 6 &&
             !Directory.GetFiles(Path.GetDirectoryName(output)!, "*.tmp").Any(),

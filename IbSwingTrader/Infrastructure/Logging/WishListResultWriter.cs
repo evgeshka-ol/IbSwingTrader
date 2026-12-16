@@ -4,7 +4,8 @@ namespace IbSwingTrader.Infrastructure.Logging
 {
     public class WishListResultWriter(
         ITextLogger logger,
-        IObjectPropertyReader objectPropertyReader) : IWishListResultWriter
+        IObjectPropertyReader objectPropertyReader,
+        IAgentPathService? paths = null) : IWishListResultWriter
     {
         private readonly ITextLogger _logger = logger;
         private readonly IObjectPropertyReader _propertyReader = objectPropertyReader;
@@ -20,14 +21,15 @@ namespace IbSwingTrader.Infrastructure.Logging
                 Directory.CreateDirectory(folder);
 
             var table = WishListCsvTableBuilder.Build(items, _propertyReader);
+            var headers = ReportColumns.Apply(table.Headers, name => name, paths, "Watchlist").ToArray();
             var sb = new StringBuilder();
 
-            if (table.Headers.Count > 0)
-                sb.AppendLine(string.Join(",", table.Headers.Select(EscapeCsv)));
+            if (headers.Length > 0)
+                sb.AppendLine(string.Join(",", headers.Select(EscapeCsv)));
 
             foreach (var row in table.Rows)
             {
-                var values = table.Headers
+                var values = headers
                     .Select(header => row.TryGetValue(header, out var value) ? value : string.Empty)
                     .Select(EscapeCsv);
 
@@ -38,7 +40,7 @@ namespace IbSwingTrader.Infrastructure.Logging
             try
             {
                 await File.WriteAllTextAsync(temporaryPath, sb.ToString(), Encoding.UTF8);
-                File.Move(temporaryPath, csvPath, overwrite: true);
+                ReportCsvFile.ReplacePreparedFile(temporaryPath, csvPath);
             }
             finally
             {

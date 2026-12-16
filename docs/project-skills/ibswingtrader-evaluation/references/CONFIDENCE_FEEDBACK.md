@@ -125,6 +125,12 @@ Negative values are rejected on save. Candidates without an evaluation do not
 acquire invented outcomes. Independent calibration reads the complete archive
 or the key-deduplicated union with the working CSV, never only the recent view.
 
+Candidate evidence for evaluation and feedback comes from `candidates.csv`
+and `candidates-archive.csv`. Candidate retention counts exchange dates with
+scans. Evaluation report retention continues to count distinct `ScanTime`
+batches. When a complete scan date is present in both candidate files, the
+working copy supplies its evidence.
+
 The update preserves saved outcomes and forecasts. It does not rerun closed
 trades, fetch broker history, retrain, or calibrate the current model. Missing
 history remains explicit. The dedicated offline command refreshes feedback for

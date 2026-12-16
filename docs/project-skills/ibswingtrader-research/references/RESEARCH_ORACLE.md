@@ -29,6 +29,12 @@ horizons; cache timestamps alone do not prove timely broker delivery.
 Use saved BellUp, ReversalHook and Other groups separately. Legacy
 Runaway/Reversal labels describe old datasets. Triangle remains diagnostic.
 
+The working candidate CSV covers recent exchange dates. The research command
+reads older candidate plans from `Tickers/candidates-archive.csv` alongside the
+working CSV, with working rows taking precedence for duplicate plan keys.
+Offline tools that need the full population can read both files with the same
+plan key.
+
 ## Series-first diagnosis
 
 Inspect saved real Bollinger upper/mid/lower curves, MACD line/signal/
