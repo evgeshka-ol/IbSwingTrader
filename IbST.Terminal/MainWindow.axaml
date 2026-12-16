@@ -35,7 +35,7 @@
           <TextBlock x:Name="HistoryStatus" Grid.Row="2" Foreground="#BECBDC" TextWrapping="Wrap" />
         </Grid>
         <StackPanel Grid.Row="2" Spacing="8">
-          <TextBlock x:Name="ProjectFolderStatus" Foreground="#BECBDC" FontSize="12"
+          <TextBlock x:Name="DataFolderStatus" Foreground="#BECBDC" FontSize="12"
                      TextTrimming="CharacterEllipsis" />
           <Button Content="Settings" Click="OpenSettings"
                   HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
@@ -132,14 +132,14 @@
         </TabItem.Header>
         <ScrollViewer>
           <StackPanel HorizontalAlignment="Left" MaxWidth="720" Margin="16,24" Spacing="10">
-            <Label Content="Project Folder" Target="{Binding #ProjectFolderInput}" Padding="0" />
+            <Label Content="Data Folder" Target="{Binding #DataFolderInput}" Padding="0" />
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox x:Name="ProjectFolderInput" MinWidth="280"
-                       AutomationProperties.Name="Project Folder" />
-              <Button Grid.Column="1" Content="Browse…" Click="BrowseForProjectFolder"
+              <TextBox x:Name="DataFolderInput" MinWidth="280"
+                       AutomationProperties.Name="Data Folder" />
+              <Button Grid.Column="1" Content="Browse…" Click="BrowseForDataFolder"
                       VerticalAlignment="Stretch" />
             </Grid>
-            <Button Content="Save" Click="SaveProjectFolder" HorizontalAlignment="Left" />
+            <Button Content="Save" Click="SaveDataFolder" HorizontalAlignment="Left" />
             <TextBlock x:Name="SettingsStatus" TextWrapping="Wrap" Foreground="#526179"
                        AutomationProperties.LiveSetting="Polite" />
           </StackPanel>

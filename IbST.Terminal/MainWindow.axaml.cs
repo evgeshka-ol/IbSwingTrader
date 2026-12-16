@@ -10,7 +10,7 @@ public sealed partial class MainWindow : Window
 {
     private readonly WorkspaceSettingsStore _settings = new();
     private TabItem? _previousTab;
-    private string? _projectFolder;
+    private string? _dataFolder;
     private string? _settingsWarning;
     private bool _saveWindowSize;
 
@@ -26,28 +26,28 @@ public sealed partial class MainWindow : Window
     {
         try
         {
-            var rememberedFolder = _settings.ReadProjectFolder();
-            if (Directory.Exists(rememberedFolder))
+            var rememberedFolder = _settings.ReadDataFolder();
+            if (rememberedFolder is not null && Directory.Exists(rememberedFolder))
             {
-                _projectFolder = rememberedFolder;
+                _dataFolder = rememberedFolder;
                 _saveWindowSize = true;
             }
             else if (rememberedFolder is not null)
             {
-                _settingsWarning = "The saved project folder is unavailable.";
+                _settingsWarning = "The saved data folder is unavailable.";
             }
         }
         catch (Exception ex) when (IsSettingsError(ex))
         {
-            _settingsWarning = $"Could not read the saved project folder. {ex.Message}";
+            _settingsWarning = $"Could not read the saved data folder. {ex.Message}";
         }
 
-        _projectFolder ??= WorkspaceSettingsStore.FindProjectFolder();
-        if (_projectFolder is not null)
+        _dataFolder ??= WorkspaceSettingsStore.FindDataFolder();
+        if (_dataFolder is not null)
         {
             try
             {
-                var preferences = _settings.ReadWorkspace(_projectFolder);
+                var preferences = _settings.ReadWorkspace(_dataFolder);
                 if (preferences is not null)
                 {
                     if (double.IsFinite(preferences.Width) && preferences.Width >= MinWidth)
@@ -63,7 +63,7 @@ public sealed partial class MainWindow : Window
             }
         }
 
-        ShowProjectFolder();
+        ShowDataFolder();
     }
 
     private void RememberTab(object? sender, SelectionChangedEventArgs e)
@@ -79,13 +79,13 @@ public sealed partial class MainWindow : Window
     {
         if (!WorkspaceTabs.Items.Contains(SettingsTab))
         {
-            ProjectFolderInput.Text = _projectFolder ?? string.Empty;
+            DataFolderInput.Text = _dataFolder ?? string.Empty;
             SettingsStatus.Text = _settingsWarning;
             WorkspaceTabs.Items.Add(SettingsTab);
         }
 
         WorkspaceTabs.SelectedItem = SettingsTab;
-        ProjectFolderInput.Focus();
+        DataFolderInput.Focus();
     }
 
     private void CloseSettings(object? sender, RoutedEventArgs e)
@@ -97,7 +97,7 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
     }
 
-    private async void BrowseForProjectFolder(object? sender, RoutedEventArgs e)
+    private async void BrowseForDataFolder(object? sender, RoutedEventArgs e)
     {
         if (!StorageProvider.CanPickFolder)
         {
@@ -107,13 +107,13 @@ public sealed partial class MainWindow : Window
 
         try
         {
-            var currentPath = ProjectFolderInput.Text;
+            var currentPath = DataFolderInput.Text;
             using var startingFolder = Directory.Exists(currentPath)
                 ? await StorageProvider.TryGetFolderFromPathAsync(currentPath!)
                 : null;
             var selected = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
             {
-                Title = "Select Project Folder",
+                Title = "Select Data Folder",
                 SuggestedStartLocation = startingFolder,
                 AllowMultiple = false
             });
@@ -129,7 +129,7 @@ public sealed partial class MainWindow : Window
                 return;
             }
 
-            ProjectFolderInput.Text = path;
+            DataFolderInput.Text = path;
             SettingsStatus.Text = null;
         }
         catch (Exception ex) when (IsSettingsError(ex) || ex is InvalidOperationException)
@@ -138,45 +138,45 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void SaveProjectFolder(object? sender, RoutedEventArgs e)
+    private void SaveDataFolder(object? sender, RoutedEventArgs e)
     {
         try
         {
-            var path = ProjectFolderInput.Text?.Trim() ?? string.Empty;
+            var path = DataFolderInput.Text?.Trim() ?? string.Empty;
             if (!Directory.Exists(path))
             {
-                SettingsStatus.Text = "Enter the path to an existing project folder.";
+                SettingsStatus.Text = "Enter the path to an existing data folder.";
                 return;
             }
 
-            var projectFolder = Path.GetFullPath(path);
-            _settings.SaveWorkspace(projectFolder, CurrentWindowPreferences());
-            _settings.SaveProjectFolder(projectFolder);
+            var dataFolder = Path.GetFullPath(path);
+            _settings.SaveWorkspace(dataFolder, CurrentWindowPreferences());
+            _settings.SaveDataFolder(dataFolder);
 
-            var folderChanged = !string.Equals(_projectFolder, projectFolder, StringComparison.OrdinalIgnoreCase);
-            _projectFolder = projectFolder;
+            var folderChanged = !string.Equals(_dataFolder, dataFolder, StringComparison.OrdinalIgnoreCase);
+            _dataFolder = dataFolder;
             _saveWindowSize = true;
             _settingsWarning = null;
-            ProjectFolderInput.Text = projectFolder;
+            DataFolderInput.Text = dataFolder;
             SettingsStatus.Text = "Project folder saved.";
-            ShowProjectFolder();
+            ShowDataFolder();
             if (folderChanged)
                 StartRunHistory();
         }
         catch (Exception ex) when (IsSettingsError(ex))
         {
-            SettingsStatus.Text = $"Could not save the project folder. {ex.Message}";
+            SettingsStatus.Text = $"Could not save the data folder. {ex.Message}";
         }
     }
 
     protected override void OnClosed(EventArgs e)
     {
         _historyRefresh?.Cancel();
-        if (_saveWindowSize && _projectFolder is not null && WindowState == WindowState.Normal)
+        if (_saveWindowSize && _dataFolder is not null && WindowState == WindowState.Normal)
         {
             try
             {
-                _settings.SaveWorkspace(_projectFolder, CurrentWindowPreferences());
+                _settings.SaveWorkspace(_dataFolder, CurrentWindowPreferences());
             }
             catch (Exception ex) when (IsSettingsError(ex))
             {
@@ -190,10 +190,10 @@ public sealed partial class MainWindow : Window
     private WorkspacePreferences CurrentWindowPreferences() =>
         new(Math.Max(Bounds.Width, MinWidth), Math.Max(Bounds.Height, MinHeight));
 
-    private void ShowProjectFolder()
+    private void ShowDataFolder()
     {
-        ProjectFolderStatus.Text = _projectFolder ?? "No project folder selected";
-        ToolTip.SetTip(ProjectFolderStatus, _projectFolder);
+        DataFolderStatus.Text = _dataFolder ?? "No data folder selected";
+        ToolTip.SetTip(DataFolderStatus, _dataFolder);
     }
 
     private static bool IsSettingsError(Exception exception) =>

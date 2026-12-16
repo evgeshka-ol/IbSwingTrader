@@ -34,15 +34,15 @@ public sealed partial class MainWindow
         _expandedHistoryNodes.Clear();
         SelectRun(null);
         RebuildHistoryTree();
-        if (_projectFolder is null)
+        if (_dataFolder is null)
         {
-            HistoryStatus.Text = "Choose a project folder in Settings.";
+            HistoryStatus.Text = "Choose a data folder in Settings.";
             return;
         }
 
         HistoryStatus.Text = "Loading run history…";
         _historyRefresh = new CancellationTokenSource();
-        _ = RefreshRunHistory(new RunCatalog(_projectFolder), _historyRefresh);
+        _ = RefreshRunHistory(new RunCatalog(_dataFolder), _historyRefresh);
     }
 
     private async Task RefreshRunHistory(RunCatalog catalog, CancellationTokenSource refresh)

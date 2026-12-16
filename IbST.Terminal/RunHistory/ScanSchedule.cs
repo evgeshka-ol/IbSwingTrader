@@ -8,12 +8,12 @@ using static IbST.Terminal.RunHistory.JournalText;
 namespace IbST.Terminal.RunHistory;
 
 internal sealed partial record ScanSchedule(
-    DateTimeOffset? EffectiveSince, string? LogsFolder, string? ApplicationLogs, TimeOnly[] Times,
+    DateTimeOffset? EffectiveSince, string LogsFolder, TimeOnly[] Times,
     HashSet<DayOfWeek> TradingDays, HashSet<DateOnly> Holidays)
 {
     private static readonly TimeSpan Grace = TimeSpan.FromMinutes(5);
 
-    public static ScanSchedule? Read(string projectFolder)
+    public static ScanSchedule? Read(string logsFolder)
     {
         if (!OperatingSystem.IsWindows())
             return null;
@@ -31,11 +31,14 @@ internal sealed partial record ScanSchedule(
             var arguments = action?.Element(ns + "Arguments")?.Value ?? "";
             var runner = Argument(arguments, "File");
             var executable = Argument(arguments, "ExePath");
-            if (runner is null || executable is null ||
-                !string.Equals(Path.GetFileName(runner), "Invoke-ScheduledScanner.ps1", StringComparison.OrdinalIgnoreCase) ||
-                !Path.GetFullPath(runner).StartsWith(
-                    Path.TrimEndingDirectorySeparator(projectFolder) + Path.DirectorySeparatorChar,
-                    StringComparison.OrdinalIgnoreCase))
+            var logArgument = Argument(arguments, "LogDirectory");
+            if (runner is null || executable is null || logArgument is null ||
+                !string.Equals(Path.GetFileName(runner), "Invoke-ScheduledScanner.ps1", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            var scheduledLogs = Path.TrimEndingDirectorySeparator(Path.GetFullPath(logArgument));
+            if (!scheduledLogs.Equals(logsFolder, StringComparison.OrdinalIgnoreCase) &&
+                !scheduledLogs.StartsWith(logsFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 return null;
 
             var starts = (task.Element(ns + "Triggers")?.Elements() ?? [])
@@ -51,13 +54,13 @@ internal sealed partial record ScanSchedule(
             var times = (Argument(arguments, "AtExchangeCsv") ?? "04:15,16:15").Split(',')
                 .Select(ParseClock).OfType<TimeOnly>().Distinct().Order().ToArray();
             var executableFolder = Path.GetDirectoryName(Path.GetFullPath(executable))!;
-            var (days, holidays, applicationLogs) = ReadCalendar(projectFolder, executableFolder);
+            var (days, holidays) = ReadCalendar(executableFolder);
             var scheduledDays = Argument(arguments, "ExchangeDaysCsv")?.Split(',')
                 .Select(ParseDay).OfType<DayOfWeek>().ToArray();
             if (scheduledDays is { Length: > 0 })
                 days.IntersectWith(scheduledDays);
 
-            return new ScanSchedule(since, Argument(arguments, "LogDirectory"), applicationLogs, times, days, holidays);
+            return new ScanSchedule(since, scheduledLogs, times, days, holidays);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
             InvalidOperationException or System.ComponentModel.Win32Exception or
@@ -96,19 +99,12 @@ internal sealed partial record ScanSchedule(
         TradingDays.Contains(day.DayOfWeek) && !Holidays.Contains(day)
             ? Times.Select(time => day.ToDateTime(time)) : [];
 
-    private static (HashSet<DayOfWeek> Days, HashSet<DateOnly> Holidays, string? Logs) ReadCalendar(
-        string projectFolder, string executableFolder)
+    private static (HashSet<DayOfWeek> Days, HashSet<DateOnly> Holidays) ReadCalendar(string executableFolder)
     {
         HashSet<DayOfWeek> days = [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday,
             DayOfWeek.Thursday, DayOfWeek.Friday];
         HashSet<DateOnly> holidays = [];
-        string? logs = null;
-        var deployed = Path.Combine(executableFolder, "agentsettings.json");
-        var source = Path.Combine(projectFolder, "IbSwingTrader", "agentsettings.json");
-        var settings = File.Exists(deployed) ? deployed : source;
-        if (!File.Exists(settings))
-            return (days, holidays, logs);
-
+        var settings = Path.Combine(executableFolder, "agentsettings.json");
         using var document = JsonDocument.Parse(File.ReadAllText(settings));
         if (document.RootElement.TryGetProperty("MarketSessions", out var sessions))
         {
@@ -123,12 +119,7 @@ internal sealed partial record ScanSchedule(
                         DateTimeStyles.None, out var day) ? day : (DateOnly?)null)
                     .OfType<DateOnly>().ToHashSet();
         }
-        if (settings == deployed && document.RootElement.TryGetProperty("Paths", out var paths) &&
-            paths.TryGetProperty("DataRoot", out var dataRoot) && dataRoot.GetString() is { } data &&
-            paths.TryGetProperty("LogsFolder", out var folder) && folder.GetString() is { } log)
-            logs = Path.GetFullPath(Path.Combine(executableFolder, data, log));
-
-        return (days, holidays, logs);
+        return (days, holidays);
     }
 
     private static XElement? ReadTask()

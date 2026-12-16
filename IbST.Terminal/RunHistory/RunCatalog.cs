@@ -14,7 +14,7 @@ internal sealed record RunEntry(string Key, string Command, string? Origin, Date
     public string Stage => Command == "evaluate-candidates" ? "Evaluation" : "Scan";
 }
 
-internal sealed class RunCatalog(string projectFolder)
+internal sealed class RunCatalog(string dataFolder)
 {
     private readonly Dictionary<string, Probe> _probes = new(StringComparer.OrdinalIgnoreCase);
     private ScanSchedule? _schedule;
@@ -22,18 +22,17 @@ internal sealed class RunCatalog(string projectFolder)
 
     public RunEntry[] Read(DateTimeOffset now, CancellationToken cancellation)
     {
+        var applicationLogs = Path.Combine(dataFolder, "logs");
         if (now >= _nextScheduleRead)
         {
-            _schedule = ScanSchedule.Read(projectFolder);
+            _schedule = ScanSchedule.Read(applicationLogs);
             _nextScheduleRead = now.AddMinutes(1);
         }
 
-        var scheduledFolders = new[] { Path.Combine(projectFolder, "Data", "logs", "scheduled-scans"), _schedule?.LogsFolder }
+        var scheduledFolders = new[] { Path.Combine(applicationLogs, "scheduled-scans"), _schedule?.LogsFolder }
             .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
-        var applicationFolders = new[] { Path.Combine(projectFolder, "Data", "logs"), _schedule?.ApplicationLogs }
-            .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase);
-        var unified = ReadProbes(applicationFolders.Concat(scheduledFolders), "run-*.log", cancellation).ToArray();
-        var legacy = ReadProbes(applicationFolders, "log-*.log", cancellation)
+        var unified = ReadProbes(scheduledFolders.Prepend(applicationLogs), "run-*.log", cancellation).ToArray();
+        var legacy = ReadProbes([applicationLogs], "log-*.log", cancellation)
             .Where(item => !item.Excluded && item.First is not null).ToList();
         var status = ReadProbes(scheduledFolders, "*.status.log", cancellation).ToArray();
 
