@@ -1,0 +1,264 @@
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Interactivity;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+
+namespace IbST.Terminal.Charts;
+
+public sealed partial class ChartView : UserControl
+{
+    private readonly Dictionary<ChartFrame, (ChartData Data, ChartViewport? View)> _frames = [];
+    private readonly List<Bitmap> _thumbnails = [];
+    private ChartRequest? _request;
+    private ChartData? _displayed;
+    private string? _root;
+    private CancellationTokenSource? _load;
+    private CancellationTokenSource? _library;
+    private bool _changingFrame;
+
+    internal event Action<bool>? BusyChanged;
+
+    public ChartView()
+    {
+        InitializeComponent();
+        Timeframe.SelectionChanged += ChangeFrame;
+        Timeframe.IsEnabled = false;
+    }
+
+    internal void UseWorkspace(string? root)
+    {
+        if (string.Equals(root, _root, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        _root = root;
+        _request = null;
+        _load?.Cancel();
+        _frames.Clear();
+        Timeframe.IsEnabled = false;
+        ChartTitle.Text = "";
+        ChartDetails.Text = "";
+        Show(null, null, "Select a row in Watchlist, Scan, or Evaluation Dataset.");
+        SetBusy(false);
+        _ = RefreshLibrary();
+    }
+
+    internal void Open(ChartRequest request)
+    {
+        UseWorkspace(request.DataFolder);
+        _request = request;
+        _frames.Clear();
+        _changingFrame = true;
+        Timeframe.SelectedIndex = 0;
+        Timeframe.IsEnabled = true;
+        _changingFrame = false;
+        _ = LoadFrame(request, ChartFrame.H4);
+    }
+
+    internal void Close()
+    {
+        _load?.Cancel();
+        _library?.Cancel();
+        ClearThumbnails();
+        SetBusy(false);
+    }
+
+    private void ChangeFrame(object? sender, SelectionChangedEventArgs e)
+    {
+        if (_changingFrame || _request is null || Timeframe.SelectedIndex < 0)
+            return;
+
+        if (_displayed is { } data)
+            _frames[data.Frame] = (data, Plot.Viewport);
+        _ = LoadFrame(_request, (ChartFrame)Timeframe.SelectedIndex);
+    }
+
+    private async Task LoadFrame(ChartRequest request, ChartFrame frame)
+    {
+        _load?.Cancel();
+        if (_frames.TryGetValue(frame, out var saved))
+        {
+            SetBusy(false);
+            Show(saved.Data, saved.View);
+            return;
+        }
+
+        using var operation = new CancellationTokenSource();
+        _load = operation;
+        var cancellation = operation.Token;
+        ChartTitle.Text = $"{request.Row["Ticker"]} · {frame}";
+        ChartDetails.Text = request.Report;
+        Show(null, null, "Loading chart…");
+        SetBusy(true);
+        try
+        {
+            var data = await Task.Run(() => ChartDataReader.Read(request, frame, cancellation), cancellation);
+            if (!cancellation.IsCancellationRequested)
+                Show(data, null);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            if (!cancellation.IsCancellationRequested)
+                Show(null, null, $"Could not load the chart. {ex.Message}");
+        }
+        finally
+        {
+            if (ReferenceEquals(_load, operation))
+            {
+                _load = null;
+                SetBusy(false);
+            }
+        }
+    }
+
+    private void Show(ChartData? data, ChartViewport? viewport, string? status = null)
+    {
+        _displayed = data;
+        Plot.Show(data, viewport);
+        SaveChartButton.IsEnabled = ResetViewButton.IsEnabled = data is { Count: > 0 };
+        PlotStatus.Text = status ?? (data?.Count > 0 ? "" : "No chart series are available for this row.");
+        PlotStatus.IsVisible = PlotStatus.Text.Length > 0;
+        Sources.Text = "";
+        ChartNotes.Text = "";
+        if (data is null)
+            return;
+
+        ChartTitle.Text = $"{data.Ticker} · {data.Frame}";
+        var time = string.IsNullOrWhiteSpace(data.ScanTime) ? "Scan time unavailable" : data.ScanTime;
+        ChartDetails.Text = $"{time} · {data.Report}";
+        Sources.Text = string.Join("\n", data.Series.GroupBy(series => series.Source)
+            .Select(group => $"{group.Key} · {string.Join(", ", group.Select(series => series.Label))}"));
+        ChartNotes.Text = string.Join("  ", data.Notes);
+    }
+
+    private void SetBusy(bool busy)
+    {
+        ChartSpinner.Show(busy);
+        BusyChanged?.Invoke(busy);
+    }
+
+    private void ResetZoom(object? sender, RoutedEventArgs e) => Plot.ResetZoom();
+
+    private async void SaveChart(object? sender, RoutedEventArgs e)
+    {
+        if (_root is not { } root || _displayed is not { Count: > 0 } data)
+            return;
+
+        SaveChartButton.IsEnabled = false;
+        try
+        {
+            var saved = new SavedChart(data, Plot.Viewport, DateTimeOffset.Now, Plot.MakePreview());
+            await Task.Run(() => ChartLibrary.Save(root, saved));
+            if (root == _root)
+                await RefreshLibrary();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            if (root == _root)
+                LibraryStatus.Text = $"Could not save the chart. {ex.Message}";
+        }
+        finally
+        {
+            SaveChartButton.IsEnabled = _displayed is { Count: > 0 };
+        }
+    }
+
+    private async Task RefreshLibrary()
+    {
+        _library?.Cancel();
+        ClearThumbnails();
+        if (_root is not { } root)
+        {
+            LibraryStatus.Text = "Choose a data folder in Settings.";
+            return;
+        }
+
+        using var operation = new CancellationTokenSource();
+        _library = operation;
+        var cancellation = operation.Token;
+        LibraryStatus.Text = "Loading saved charts…";
+        try
+        {
+            var (charts, unreadable) = await Task.Run(() => ChartLibrary.Read(root, cancellation), cancellation);
+            if (cancellation.IsCancellationRequested)
+                return;
+            foreach (var chart in charts)
+            {
+                try
+                {
+                    AddThumbnail(chart);
+                }
+                catch (Exception ex) when (ex is ArgumentException or IOException or InvalidOperationException)
+                {
+                    unreadable++;
+                }
+            }
+
+            LibraryStatus.Text = unreadable > 0 ? $"Could not read {unreadable} saved chart(s)."
+                : charts.Length == 0 ? "No saved charts." : "";
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (!cancellation.IsCancellationRequested)
+                LibraryStatus.Text = $"Could not load saved charts. {ex.Message}";
+        }
+        finally
+        {
+            if (ReferenceEquals(_library, operation))
+                _library = null;
+        }
+    }
+
+    private void AddThumbnail(SavedChart chart)
+    {
+        using var buffer = new MemoryStream(chart.Preview);
+        var image = new Bitmap(buffer);
+        _thumbnails.Add(image);
+        var option = new Button
+        {
+            HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = Avalonia.Layout.HorizontalAlignment.Stretch,
+            Padding = new Thickness(6),
+            Content = new StackPanel
+            {
+                Spacing = 3,
+                Children =
+                {
+                    new Image { Source = image, Height = 116, Stretch = Stretch.Uniform },
+                    new TextBlock { Text = $"{chart.Data.Ticker} · {chart.Data.Frame}", FontWeight = FontWeight.SemiBold },
+                    new TextBlock { Text = chart.Data.ScanTime, FontSize = 11, TextWrapping = TextWrapping.Wrap }
+                }
+            }
+        };
+        option.Click += (_, _) => OpenSaved(chart);
+        Previews.Children.Add(option);
+    }
+
+    private void OpenSaved(SavedChart chart)
+    {
+        _load?.Cancel();
+        _request = null;
+        _frames.Clear();
+        _changingFrame = true;
+        Timeframe.SelectedIndex = (int)chart.Data.Frame;
+        Timeframe.IsEnabled = false;
+        _changingFrame = false;
+        SetBusy(false);
+        Show(chart.Data, chart.Viewport);
+    }
+
+    private void ClearThumbnails()
+    {
+        Previews.Children.Clear();
+        foreach (var image in _thumbnails)
+            image.Dispose();
+        _thumbnails.Clear();
+    }
+}

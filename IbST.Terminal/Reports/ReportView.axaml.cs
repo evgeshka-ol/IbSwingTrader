@@ -7,6 +7,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using IbST.Terminal.Charts;
 using Microsoft.VisualBasic.FileIO;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -39,6 +40,8 @@ public sealed partial class ReportView : UserControl
     private bool _changingColumns;
     private bool _saveQueued;
 
+    internal event Action<ChartRequest>? ChartRequested;
+
     public ReportView()
     {
         InitializeComponent();
@@ -46,6 +49,20 @@ public sealed partial class ReportView : UserControl
         ReportGrid.ColumnDisplayIndexChanged += (_, _) => QueueLayoutSave();
         ReportGrid.AddHandler(PointerPressedEvent, FitColumn, RoutingStrategies.Tunnel);
         ReportGrid.AddHandler(PointerReleasedEvent, CaptureResize, RoutingStrategies.Bubble, handledEventsToo: true);
+        ReportGrid.AddHandler(TappedEvent, OpenChart, RoutingStrategies.Bubble, handledEventsToo: true);
+    }
+
+    private void OpenChart(object? sender, TappedEventArgs e)
+    {
+        if (_dataFolder is not { } folder || e.Source is not Visual source)
+            return;
+        var rowControl = source.FindAncestorOfType<DataGridRow>(includeSelf: true);
+        if (rowControl?.DataContext is not ReportRow row || (_snapshot?.Columns ?? _preview?.Columns) is not { } columns)
+            return;
+
+        var record = new ReportRecord(columns, row.Fields);
+        if (record["Ticker"].Length > 0)
+            ChartRequested?.Invoke(new ChartRequest(folder, _kind, _archiveDate is not null, record));
     }
 
     internal void Activate(string? dataFolder, ReportKind kind)
