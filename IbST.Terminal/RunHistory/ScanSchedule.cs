@@ -27,20 +27,10 @@ internal sealed partial record ScanSchedule(
             var settings = task.Element(ns + "Settings");
             if (settings?.Element(ns + "Enabled")?.Value == "false")
                 return null;
-            var action = task.Element(ns + "Actions")?.Element(ns + "Exec");
-            var arguments = action?.Element(ns + "Arguments")?.Value ?? "";
-            var runner = Argument(arguments, "File");
-            var executable = Argument(arguments, "ExePath");
-            var logArgument = Argument(arguments, "LogDirectory");
-            if (runner is null || executable is null || logArgument is null ||
-                !string.Equals(Path.GetFileName(runner), "Invoke-ScheduledScanner.ps1", StringComparison.OrdinalIgnoreCase))
+            if (FindAction(task, logsFolder) is not { } action)
                 return null;
 
-            var scheduledLogs = Path.TrimEndingDirectorySeparator(Path.GetFullPath(logArgument));
-            if (!scheduledLogs.Equals(logsFolder, StringComparison.OrdinalIgnoreCase) &&
-                !scheduledLogs.StartsWith(logsFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                return null;
-
+            var (arguments, executableFolder, scheduledLogs) = action;
             var starts = (task.Element(ns + "Triggers")?.Elements() ?? [])
                 .Where(trigger => trigger.Element(ns + "Enabled")?.Value != "false")
                 .Select(trigger => ReadBoundary(trigger.Element(ns + "StartBoundary")?.Value))
@@ -53,7 +43,6 @@ internal sealed partial record ScanSchedule(
 
             var times = (Argument(arguments, "AtExchangeCsv") ?? "04:15,16:15").Split(',')
                 .Select(ParseClock).OfType<TimeOnly>().Distinct().Order().ToArray();
-            var executableFolder = Path.GetDirectoryName(Path.GetFullPath(executable))!;
             var (days, holidays) = ReadCalendar(executableFolder);
             var scheduledDays = Argument(arguments, "ExchangeDaysCsv")?.Split(',')
                 .Select(ParseDay).OfType<DayOfWeek>().ToArray();
@@ -68,6 +57,46 @@ internal sealed partial record ScanSchedule(
         {
             return null;
         }
+    }
+
+    public static string? FindCliSettings(string dataFolder)
+    {
+        if (!OperatingSystem.IsWindows())
+            return null;
+        try
+        {
+            var logs = Path.Combine(dataFolder, "logs");
+            if (ReadTask() is { } task && FindAction(task, logs) is { } action)
+                return Path.Combine(action.ExecutableFolder, "agentsettings.json");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or
+            InvalidOperationException or System.ComponentModel.Win32Exception or
+            System.Xml.XmlException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+        return null;
+    }
+
+    private static (string Arguments, string ExecutableFolder, string LogsFolder)? FindAction(
+        XElement task, string logsFolder)
+    {
+        var ns = task.Name.Namespace;
+        var arguments = task.Element(ns + "Actions")?.Element(ns + "Exec")?
+            .Element(ns + "Arguments")?.Value ?? "";
+        var runner = Argument(arguments, "File");
+        var executable = Argument(arguments, "ExePath");
+        var logArgument = Argument(arguments, "LogDirectory");
+        if (runner is null || executable is null || logArgument is null ||
+            !string.Equals(Path.GetFileName(runner), "Invoke-ScheduledScanner.ps1", StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        var scheduledLogs = Path.TrimEndingDirectorySeparator(Path.GetFullPath(logArgument));
+        if (!scheduledLogs.Equals(logsFolder, StringComparison.OrdinalIgnoreCase) &&
+            !scheduledLogs.StartsWith(logsFolder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        return (arguments, Path.GetDirectoryName(Path.GetFullPath(executable))!, scheduledLogs);
     }
 
     public DateTime? FindSlot(DateTimeOffset stamp)

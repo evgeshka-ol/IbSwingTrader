@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:reports="using:IbST.Terminal.Reports"
         x:Class="IbST.Terminal.MainWindow"
         Title="IbST Terminal"
         Width="1200" Height="760"
@@ -111,13 +112,13 @@
         </Grid>
       </TabItem>
       <TabItem Header="Watchlist">
-        <TextBlock Classes="workspace-status" Text="Watchlist data is unavailable." />
+        <reports:ReportView x:Name="WatchlistReport" />
       </TabItem>
       <TabItem Header="Scan">
-        <TextBlock Classes="workspace-status" Text="Scan data is unavailable." />
+        <reports:ReportView x:Name="ScanReport" />
       </TabItem>
       <TabItem Header="Evaluation Dataset">
-        <TextBlock Classes="workspace-status" Text="Evaluation data is unavailable." />
+        <reports:ReportView x:Name="EvaluationReport" />
       </TabItem>
       <TabItem Header="Chart">
         <TextBlock Classes="workspace-status" Text="Charts are unavailable." />

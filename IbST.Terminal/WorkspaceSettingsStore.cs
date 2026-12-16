@@ -1,8 +1,13 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace IbST.Terminal;
 
-internal sealed record WorkspacePreferences(double Width, double Height);
+internal sealed record ReportLayout(string[] ColumnOrder, Dictionary<string, double> ColumnWidths);
+
+internal sealed record WorkspacePreferences(double Width, double Height,
+    Dictionary<string, ReportLayout>? Reports = null);
 
 internal sealed class WorkspaceSettingsStore
 {
@@ -40,6 +45,44 @@ internal sealed class WorkspaceSettingsStore
     }
 
     public void SaveWorkspace(string dataFolder, WorkspacePreferences preferences) =>
+        UpdateWorkspace(dataFolder, existing => preferences with { Reports = existing.Reports });
+
+    public void SaveReportLayout(string dataFolder, string report, ReportLayout layout) =>
+        UpdateWorkspace(dataFolder, preferences =>
+        {
+            var reports = preferences.Reports ?? new Dictionary<string, ReportLayout>(StringComparer.Ordinal);
+            reports[report] = layout;
+            return preferences with { Reports = reports };
+        });
+
+    private void UpdateWorkspace(string dataFolder, Func<WorkspacePreferences, WorkspacePreferences> update)
+    {
+        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataFolder));
+        if (OperatingSystem.IsWindows())
+            path = path.ToUpperInvariant();
+        var id = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path)));
+        using var mutex = new Mutex(false, $"IbSTTerminalWorkspace-{id}");
+        try
+        {
+            if (!mutex.WaitOne(TimeSpan.FromSeconds(2)))
+                throw new IOException("Workspace preferences are being saved by another instance.");
+        }
+        catch (AbandonedMutexException)
+        {
+            // The previous writer exited. The settings file is replaced atomically.
+        }
+        try
+        {
+            var preferences = ReadWorkspace(dataFolder) ?? new WorkspacePreferences(0, 0);
+            WriteWorkspace(dataFolder, update(preferences));
+        }
+        finally
+        {
+            mutex.ReleaseMutex();
+        }
+    }
+
+    private static void WriteWorkspace(string dataFolder, WorkspacePreferences preferences) =>
         WriteAtomically(Path.Combine(dataFolder, WorkspaceFile), JsonSerializer.Serialize(preferences, JsonOptions));
 
     public static string? FindDataFolder()

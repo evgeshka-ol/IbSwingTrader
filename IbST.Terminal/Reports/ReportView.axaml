@@ -1,0 +1,31 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="IbST.Terminal.Reports.ReportView">
+  <Grid RowDefinitions="Auto,Auto,Auto,Auto,*" Margin="4,12,4,0">
+    <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+      <TextBox x:Name="SearchInput" PlaceholderText="Search rows" TextChanged="SearchChanged"
+               AutomationProperties.Name="Search report rows" />
+      <Button Grid.Column="1" Content="Clear" Click="ClearSearch" />
+      <Button Grid.Column="2" Content="Reset order" Click="ResetOrder" />
+    </Grid>
+    <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="0,10,0,5">
+      <TextBlock x:Name="SourceText" Foreground="#526179" TextTrimming="CharacterEllipsis" />
+      <TextBlock x:Name="UpdatedText" Grid.Column="1" Foreground="#526179" />
+    </Grid>
+    <ProgressBar x:Name="ReadingReport" Grid.Row="2" Height="4" MinHeight="4"
+                 IsIndeterminate="True" IsVisible="False"
+                 AutomationProperties.Name="Reading report" />
+    <TextBlock x:Name="ReportStatus" Grid.Row="3" Margin="0,5,0,7"
+               Foreground="#526179" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
+    <DataGrid x:Name="ReportGrid" Grid.Row="4" IsReadOnly="True" AutoGenerateColumns="False"
+              HeadersVisibility="Column" GridLinesVisibility="Horizontal" Background="White"
+              CanUserSortColumns="True" CanUserResizeColumns="True" CanUserReorderColumns="True"
+              AutomationProperties.Name="Report rows">
+      <DataGrid.Styles>
+        <Style Selector="DataGridCell TextBlock">
+          <Setter Property="TextTrimming" Value="CharacterEllipsis" />
+        </Style>
+      </DataGrid.Styles>
+    </DataGrid>
+  </Grid>
+</UserControl>
