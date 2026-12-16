@@ -261,8 +261,7 @@ public sealed partial class ReportView : UserControl
             _columns.Clear();
             var positions = headers.Select((name, index) => (name, index))
                 .ToDictionary(item => item.name, item => item.index, StringComparer.OrdinalIgnoreCase);
-            var fixedColumns = _kind is ReportKind.Scan or ReportKind.Evaluation
-                ? FixedColumns.Where(positions.ContainsKey).ToArray() : [];
+            var fixedColumns = FixedColumns.Where(positions.ContainsKey).ToArray();
             var order = fixedColumns.Concat(_savedLayout?.ColumnOrder ?? []).Concat(headers)
                 .Distinct(StringComparer.OrdinalIgnoreCase);
             foreach (var name in order)
