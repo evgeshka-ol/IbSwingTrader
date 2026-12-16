@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.VisualBasic.FileIO;
 
 namespace IbST.Terminal.Reports;
@@ -42,7 +43,7 @@ internal sealed record ReportSnapshot(ReportVersion Version, string[] Columns, R
 internal static class CsvReportReader
 {
     public static ReportSnapshot Read(string path, ReportDefinition definition, ReportVersion version,
-        CancellationToken cancellation)
+        CancellationToken cancellation, Action<string[], ReportRow[]>? reportRows = null)
     {
         cancellation.ThrowIfCancellationRequested();
         var comma = ReadHeader(path, ",", definition);
@@ -63,6 +64,8 @@ internal static class CsvReportReader
             throw new IOException("The report changed while its header was being read.");
 
         var rows = new List<ReportRow>();
+        var published = 0;
+        var interval = Stopwatch.StartNew();
         while (!parser.EndOfData)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -74,13 +77,26 @@ internal static class CsvReportReader
                 throw new InvalidDataException($"Line {line:N0} has {fields.Length} columns. Expected {columns.Length}.");
 
             rows.Add(new ReportRow(fields, rows.Count));
+            if (reportRows is not null && rows.Count % 5 == 0 &&
+                (published == 0 || rows.Count - published >= 500 || interval.ElapsedMilliseconds >= 100))
+                PublishRows();
         }
 
         cancellation.ThrowIfCancellationRequested();
         if (ReportVersion.Read(path) != version)
             throw new IOException("The report changed while it was being read.");
 
+        if (reportRows is not null && rows.Count != published)
+            PublishRows();
         return new ReportSnapshot(version, columns, rows.ToArray());
+
+        void PublishRows()
+        {
+            cancellation.ThrowIfCancellationRequested();
+            reportRows?.Invoke(columns, rows.GetRange(published, rows.Count - published).ToArray());
+            published = rows.Count;
+            interval.Restart();
+        }
     }
 
     private static (string[] Columns, int Hints)? ReadHeader(string path, string delimiter, ReportDefinition definition)
