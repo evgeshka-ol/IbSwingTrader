@@ -4,6 +4,9 @@
 param(
     [ValidateCount(1, 12)] [string[]] $AtExchange = @('04:15', '16:15'),
     [string[]] $AtLocal,
+    [string] $AtExchangeCsv,
+    [string] $ExchangeDaysCsv,
+    [switch] $DisableSchedule,
     [string] $ExePath = (Join-Path $PSScriptRoot '..\IbSwingTrader\bin\Debug\net10.0\IbSwingTrader.exe'),
     [string] $TaskName = 'IbSwingTrader-GetCandidates',
     [string] $LogDirectory = (Join-Path $PSScriptRoot '..\Data\logs\scheduled-scans'),
@@ -16,6 +19,22 @@ param(
 
 $ErrorActionPreference = 'Stop'
 if ($PSBoundParameters.ContainsKey('AtLocal')) { throw 'AtLocal is retired. Use -AtExchange HH:mm (America/New_York).' }
+if ($DisableSchedule) {
+    if ($PSCmdlet.ShouldProcess($TaskName, 'Disable scanner schedule')) {
+        Disable-ScheduledTask -TaskName $TaskName -TaskPath '\' | Out-Null
+    }
+    return
+}
+if ($PSBoundParameters.ContainsKey('AtExchangeCsv')) {
+    if ($PSBoundParameters.ContainsKey('AtExchange')) { throw 'Use AtExchange or AtExchangeCsv.' }
+    $AtExchange = $AtExchangeCsv.Split(',')
+    if ($AtExchange.Count -lt 1 -or $AtExchange.Count -gt 12) { throw 'Enter between 1 and 12 exchange times.' }
+}
+if ($ExchangeDaysCsv) {
+    if ($PSBoundParameters.ContainsKey('DaysOfWeek')) { throw 'Use DaysOfWeek or ExchangeDaysCsv.' }
+    $DaysOfWeek = @($ExchangeDaysCsv.Split(',') | ForEach-Object { [System.DayOfWeek]$_ })
+}
+
 function Get-ScannerExchangeZone {
     try { return [TimeZoneInfo]::FindSystemTimeZoneById('Eastern Standard Time') }
     catch { return [TimeZoneInfo]::FindSystemTimeZoneById('America/New_York') }
@@ -65,6 +84,8 @@ $triggers = @(foreach ($utcTime in (Get-ScannerUtcTriggerTimes -AtExchange $AtEx
 
 $powershellExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 $actionArguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "{0}" -ExePath "{1}" -LogDirectory "{2}"' -f $runnerPath, $scannerExe, $resolvedLogs
+$registeredUtc = [datetimeoffset]::UtcNow.ToString('O', [Globalization.CultureInfo]::InvariantCulture)
+$actionArguments += ' -ScheduleRegisteredUtc "{0}"' -f $registeredUtc
 $actionArguments += ' -AtExchangeCsv "{0}"' -f ($AtExchange -join ',')
 if ($DaysOfWeek.Count -gt 0) { $actionArguments += ' -ExchangeDaysCsv "{0}"' -f ($DaysOfWeek -join ',') }
 $actionArguments += ' -MorningStartExchange "{0}" -MorningEndExchange "{1}"' -f $MorningStartExchange, $MorningEndExchange
@@ -88,5 +109,6 @@ if ($PSCmdlet.ShouldProcess($TaskName, "Register/update scanner schedule at Amer
     Write-Host "Exchange times (America/New_York): $($AtExchange -join ', ')"
     Write-Host "Scheduled output: $resolvedLogs"
     Write-Host 'NextRunTime may show an inactive UTC candidate; the runner admits only the configured exchange slots.'
-    Get-ScheduledTaskInfo -TaskName $TaskName | Select-Object TaskName, NextRunTime, LastRunTime, LastTaskResult
+    Get-ScheduledTaskInfo -TaskName $TaskName -ErrorAction SilentlyContinue |
+        Select-Object TaskName, NextRunTime, LastRunTime, LastTaskResult
 }

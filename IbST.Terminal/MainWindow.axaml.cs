@@ -23,6 +23,7 @@ public sealed partial class MainWindow : Window
         WorkspaceTabs.Items.Remove(SettingsTab);
         RestoreWorkspace();
         TickerChart.BusyChanged += ChartHeaderActivity.Show;
+        ScannerSettings.ScheduleChanged += ReloadRunSchedule;
         WatchlistReport.ChartRequested += ShowChart;
         ScanReport.ChartRequested += ShowChart;
         EvaluationReport.ChartRequested += ShowChart;
@@ -116,6 +117,7 @@ public sealed partial class MainWindow : Window
             DataFolderInput.Text = _dataFolder ?? string.Empty;
             SettingsStatus.Text = _settingsWarning;
             WorkspaceTabs.Items.Add(SettingsTab);
+            ScannerSettings.UseWorkspace(_dataFolder);
         }
 
         WorkspaceTabs.SelectedItem = SettingsTab;
@@ -197,6 +199,7 @@ public sealed partial class MainWindow : Window
             if (folderChanged)
             {
                 TickerChart.UseWorkspace(_dataFolder);
+                ScannerSettings.UseWorkspace(_dataFolder);
                 StartRunHistory();
             }
         }

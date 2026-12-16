@@ -27,6 +27,10 @@ public sealed partial class MainWindow
     private bool _sortDescending;
     private string? _activeRun;
 
+    private RunCatalog? _historyCatalog;
+
+    private void ReloadRunSchedule() => _historyCatalog?.InvalidateSchedule();
+
     private void StartRunHistory()
     {
         _historyRefresh?.Cancel();
@@ -43,13 +47,15 @@ public sealed partial class MainWindow
         RebuildHistoryTree();
         if (_dataFolder is null)
         {
+            _historyCatalog = null;
             HistoryStatus.Text = "Choose a data folder in Settings.";
             return;
         }
 
         HistoryStatus.Text = "Loading run history…";
         _historyRefresh = new CancellationTokenSource();
-        _ = RefreshRunHistory(new RunCatalog(_dataFolder), _historyRefresh);
+        _historyCatalog = new RunCatalog(_dataFolder);
+        _ = RefreshRunHistory(_historyCatalog, _historyRefresh);
     }
 
     private async Task RefreshRunHistory(RunCatalog catalog, CancellationTokenSource refresh)

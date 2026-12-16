@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory = $true)] [string] $ExePath,
     [Parameter(Mandatory = $true)] [string] $LogDirectory,
+    [string] $ScheduleRegisteredUtc,
     [string] $AtExchangeCsv = '04:15,16:15',
     [string] $ExchangeDaysCsv = '',
     [ValidatePattern('^([01][0-9]|2[0-3]):[0-5][0-9]$')] [string] $MorningStartExchange = '04:00',
