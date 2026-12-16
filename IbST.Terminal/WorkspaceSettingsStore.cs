@@ -9,44 +9,59 @@ internal sealed class WorkspaceSettingsStore
     private const string WorkspaceFile = ".ibst-terminal.json";
     private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
 
-    private readonly string _profileFile = Path.Combine(
+    private readonly string _profileDirectory = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-        "IbST Terminal", "project-folder.txt");
+        "IbST Terminal");
 
-    public string? ReadProjectFolder()
+    public string? ReadDataFolder()
     {
-        var path = ReadIfPresent(_profileFile)?.Trim();
-        return string.IsNullOrEmpty(path) ? null : path;
+        var path = ReadIfPresent(Path.Combine(_profileDirectory, "data-folder.txt"))?.Trim();
+        if (!string.IsNullOrEmpty(path))
+            return path;
+
+        var legacy = ReadIfPresent(Path.Combine(_profileDirectory, "project-folder.txt"))?.Trim();
+        if (string.IsNullOrEmpty(legacy))
+            return null;
+
+        var nested = Path.Combine(legacy, "Data");
+        return !HasDataDirectories(legacy) && Directory.Exists(nested) ? nested : legacy;
     }
 
-    public WorkspacePreferences? ReadWorkspace(string projectFolder)
+    public WorkspacePreferences? ReadWorkspace(string dataFolder)
     {
-        var json = ReadIfPresent(Path.Combine(projectFolder, WorkspaceFile));
+        var json = ReadIfPresent(Path.Combine(dataFolder, WorkspaceFile));
         return json is null ? null : JsonSerializer.Deserialize<WorkspacePreferences>(json, JsonOptions);
     }
 
-    public void SaveProjectFolder(string projectFolder)
+    public void SaveDataFolder(string dataFolder)
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_profileFile)!);
-        WriteAtomically(_profileFile, projectFolder + Environment.NewLine);
+        Directory.CreateDirectory(_profileDirectory);
+        WriteAtomically(Path.Combine(_profileDirectory, "data-folder.txt"), dataFolder + Environment.NewLine);
     }
 
-    public void SaveWorkspace(string projectFolder, WorkspacePreferences preferences) =>
-        WriteAtomically(Path.Combine(projectFolder, WorkspaceFile), JsonSerializer.Serialize(preferences, JsonOptions));
+    public void SaveWorkspace(string dataFolder, WorkspacePreferences preferences) =>
+        WriteAtomically(Path.Combine(dataFolder, WorkspaceFile), JsonSerializer.Serialize(preferences, JsonOptions));
 
-    public static string? FindProjectFolder()
+    public static string? FindDataFolder()
     {
         foreach (var start in new[] { Environment.CurrentDirectory, AppContext.BaseDirectory })
         {
             for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
             {
-                if (File.Exists(Path.Combine(directory.FullName, "IbSwingTrader.slnx")))
+                if (HasDataDirectories(directory.FullName))
                     return directory.FullName;
+                var nested = Path.Combine(directory.FullName, "Data");
+                if (HasDataDirectories(nested))
+                    return nested;
             }
         }
 
         return null;
     }
+
+    private static bool HasDataDirectories(string path) =>
+        Directory.Exists(Path.Combine(path, "logs")) &&
+        (Directory.Exists(Path.Combine(path, "Tickers")) || Directory.Exists(Path.Combine(path, "datasets")));
 
     private static string? ReadIfPresent(string path)
     {
