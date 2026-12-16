@@ -197,7 +197,7 @@ namespace IbSwingTrader.App.Commands
             var result = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
             var candidatesPath = _pathService.GetCandidatesFile();
-            var document = await _candidateFileService.ReadAsync(candidatesPath);
+            var document = await _candidateFileService.ReadHistoryAsync(candidatesPath);
             foreach (var candidate in document.Candidates)
                 result.Add(candidate.Ticker);
             foreach (var candidate in document.SameDayCandidates)

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using IbSwingTrader.Infrastructure.Serialization;
@@ -9,7 +8,9 @@ namespace IbSwingTrader.Infrastructure.Logging
     public class CandidateFileService(
         ICandidateCsvRowBuilder candidateCsvRowBuilder,
         IObjectPropertyReader objectPropertyReader,
-        ITextLogger logger) : ICandidateFileService
+        ITextLogger logger,
+        IAgentPathService? paths = null,
+        IGetCandidatesSettingsProvider? settings = null) : ICandidateFileService
     {
         private static readonly JsonSerializerOptions ReadOptions = new()
         {
@@ -35,7 +36,7 @@ namespace IbSwingTrader.Infrastructure.Logging
             if (File.Exists(csvPath) && new FileInfo(csvPath).Length > 0)
             {
                 DeleteLegacyJsonIfPresent(csvPath, jsonPath);
-                return (await ReadCsvAsync(csvPath)).Document;
+                return ReadCsv(csvPath).Document;
             }
 
             if (!File.Exists(jsonPath))
@@ -45,6 +46,31 @@ namespace IbSwingTrader.Infrastructure.Logging
             await WriteAsync(candidatesPath, document, []);
 
             return document;
+        }
+
+        public async Task<CandidateFileDocument> ReadHistoryAsync(string candidatesPath)
+        {
+            var current = await ReadAsync(candidatesPath);
+            var archive = CandidateReportArchive.PathFor(GetCsvPath(candidatesPath));
+            if (!File.Exists(archive))
+                return current;
+
+            var historical = ReadCsv(archive).Document;
+            var workingRows = current.Candidates.Concat(current.SameDayCandidates).ToArray();
+            var workingDates = workingRows.Where(candidate => candidate.Scan.ScanTime != DateTime.MinValue)
+                .Select(candidate => candidate.Scan.ScanTime.Date).ToHashSet();
+            var seen = workingRows.Select(CandidateCsvRowBuilder.BuildCandidateOperationKey)
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+            // A working date contains the whole batch. A restored date can also
+            // have an archive copy with more precise timestamps and price text.
+            current.SameDayCandidates.AddRange(historical.SameDayCandidates.Where(AddArchived));
+            current.Candidates.AddRange(historical.Candidates.Where(AddArchived));
+            return current;
+
+            bool AddArchived(CandidateDetails candidate) =>
+                !workingDates.Contains(candidate.Scan.ScanTime.Date) &&
+                seen.Add(CandidateCsvRowBuilder.BuildCandidateOperationKey(candidate));
         }
 
         public async Task WriteAsync(
@@ -74,7 +100,7 @@ namespace IbSwingTrader.Infrastructure.Logging
             var csvPath = GetCsvPath(candidatesPath);
             if (File.Exists(csvPath) && new FileInfo(csvPath).Length > 0)
             {
-                var result = await ReadCsvAsync(csvPath);
+                var result = ReadCsv(csvPath);
                 await WriteCsvAsync(candidatesPath, result.Document, result.CurrentOperationKeys);
                 return;
             }
@@ -94,21 +120,8 @@ namespace IbSwingTrader.Infrastructure.Logging
                 Directory.CreateDirectory(folder);
 
             var table = _candidateCsvRowBuilder.Build(document.Candidates, document.SameDayCandidates, currentOperationKeys);
-            var sb = new StringBuilder();
-
-            if (table.Headers.Count > 0)
-                sb.AppendLine(string.Join(",", table.Headers.Select(EscapeCsv)));
-
-            foreach (var row in table.Rows)
-            {
-                var values = table.Headers
-                    .Select(header => row.TryGetValue(header, out var value) ? value : string.Empty)
-                    .Select(EscapeCsv);
-
-                sb.AppendLine(string.Join(",", values));
-            }
-
-            await File.WriteAllTextAsync(csvPath, sb.ToString(), Encoding.UTF8);
+            await CandidateReportArchive.SaveAsync(csvPath, table,
+                settings?.Get().KeepRecentScanDates ?? 30, currentOperationKeys.Count > 0, paths);
 
             var jsonPath = GetJsonPath(candidatesPath);
             DeleteLegacyJsonIfPresent(csvPath, jsonPath);
@@ -116,30 +129,18 @@ namespace IbSwingTrader.Infrastructure.Logging
             _logger.Info($"Candidate CSV results saved: {csvPath}");
         }
 
-        private async Task<CandidateCsvReadResult> ReadCsvAsync(string csvPath)
+        private CandidateCsvReadResult ReadCsv(string csvPath)
         {
-            var lines = await File.ReadAllLinesAsync(csvPath, Encoding.UTF8);
-            if (lines.Length <= 1)
-            {
-                return new CandidateCsvReadResult(
-                    new CandidateFileDocument(),
-                    new HashSet<string>(StringComparer.OrdinalIgnoreCase));
-            }
-
-            var delimiter = DetectDelimiter(lines[0]);
-            var headers = SplitCsvLine(lines[0], delimiter);
             var document = new CandidateFileDocument();
             var currentOperationKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            using var csv = ReportCsvFile.OpenIfPresent(csvPath);
+            if (csv is null)
+                return new CandidateCsvReadResult(document, currentOperationKeys);
 
-            foreach (var line in lines.Skip(1))
+            foreach (var values in csv.ReadRows())
             {
-                if (string.IsNullOrWhiteSpace(line))
-                    continue;
-
-                var values = SplitCsvLine(line, delimiter);
-                var row = headers
-                    .Select((header, index) => new { header, value = index < values.Count ? values[index] : string.Empty })
-                    .ToDictionary(x => x.header, x => x.value, StringComparer.OrdinalIgnoreCase);
+                var row = csv.Headers.Select((header, index) => (header, value: values[index]))
+                    .ToDictionary(item => item.header, item => item.value, StringComparer.OrdinalIgnoreCase);
                 var candidate = BuildCandidate(row);
                 var group = row.GetValueOrDefault("CandidateGroup") ?? string.Empty;
                 if (group.Equals("Other", StringComparison.OrdinalIgnoreCase) && !CandidateGroups.IsOther(candidate))
@@ -181,6 +182,8 @@ namespace IbSwingTrader.Infrastructure.Logging
             };
 
             SetObjectProperties(candidate.Scan, row, string.Empty);
+            if (CandidateReportArchive.ReadScanTime(row.GetValueOrDefault("ScanTime")) is { } scanTime)
+                candidate.Scan.ScanTime = scanTime;
             SetObjectProperties(candidate.TradePlan, row, "TradePlan");
             SetCandidateTradePlanAliases(candidate.TradePlan, row);
             SetObjectProperties(candidate.Score, row, "Score");
@@ -394,79 +397,6 @@ namespace IbSwingTrader.Infrastructure.Logging
 
             File.Delete(jsonPath);
             _logger.Info($"Legacy candidate JSON migrated and deleted: {jsonPath}");
-        }
-
-        private static char DetectDelimiter(string line)
-        {
-            var commaCount = 0;
-            var semicolonCount = 0;
-            var inQuotes = false;
-
-            foreach (var c in line)
-            {
-                if (c == '"')
-                {
-                    inQuotes = !inQuotes;
-                    continue;
-                }
-
-                if (inQuotes)
-                    continue;
-
-                if (c == ',')
-                    commaCount++;
-                else if (c == ';')
-                    semicolonCount++;
-            }
-
-            return semicolonCount > commaCount ? ';' : ',';
-        }
-
-        private static List<string> SplitCsvLine(string line, char delimiter)
-        {
-            var values = new List<string>();
-            var sb = new StringBuilder();
-            var inQuotes = false;
-
-            for (var i = 0; i < line.Length; i++)
-            {
-                var c = line[i];
-
-                if (c == '"')
-                {
-                    if (inQuotes && i + 1 < line.Length && line[i + 1] == '"')
-                    {
-                        sb.Append('"');
-                        i++;
-                    }
-                    else
-                    {
-                        inQuotes = !inQuotes;
-                    }
-
-                    continue;
-                }
-
-                if (c == delimiter && !inQuotes)
-                {
-                    values.Add(sb.ToString());
-                    sb.Clear();
-                    continue;
-                }
-
-                sb.Append(c);
-            }
-
-            values.Add(sb.ToString());
-            return values;
-        }
-
-        private static string EscapeCsv(string value)
-        {
-            if (value.Contains(',') || value.Contains('"') || value.Contains('\n') || value.Contains('\r'))
-                return $"\"{value.Replace("\"", "\"\"")}\"";
-
-            return value;
         }
 
         private sealed record CandidateCsvReadResult(

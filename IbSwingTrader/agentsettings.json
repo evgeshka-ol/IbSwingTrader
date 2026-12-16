@@ -200,6 +200,7 @@
 
     "GetCandidates": {
         "RowsPerScan": 100,
+        "KeepRecentScanDates": 30,
         "UseWishListFirst": true,
         "MaxWishListItems": 0,
         "ReversalWatchList": {

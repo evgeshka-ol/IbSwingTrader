@@ -355,7 +355,7 @@ namespace IbSwingTrader.App.Commands
 
         private async Task<List<CandidateDetails>> LoadCandidatesAsync(string candidatesPath)
         {
-            var document = await _candidateFileService.ReadAsync(candidatesPath);
+            var document = await _candidateFileService.ReadHistoryAsync(candidatesPath);
 
             var primaryCandidates = document.Candidates
                 .Select(x =>

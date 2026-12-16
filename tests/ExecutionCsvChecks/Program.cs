@@ -1,5 +1,7 @@
 using IbSwingTrader.Abstractions.Logging;
+using IbSwingTrader.Abstractions.Settings;
 using IbSwingTrader.Domain.Candidates;
+using IbSwingTrader.Domain.Settings;
 using IbSwingTrader.Infrastructure.Logging;
 
 var time = new DateTime(2026, 9, 21, 5, 3, 21).AddTicks(3188049);
@@ -47,6 +49,46 @@ try
         "Legacy rows do not acquire invented timestamps");
     Check(legacy.TradePlan.LiveReferencePrice == 100m && legacy.TradePlan.EntryPrice == 99m,
         "Legacy scalar aliases remain readable");
+
+    await File.WriteAllTextAsync(path, """
+        Ticker,ScanTime,PresetScanCode,CandidateGroup,CandidateSource,EntryPrice,ExitPrice,StopLoss,LegacyEvidence
+        EARLY,2026-12-10T09:30:01.1234567,SCAN,BellUp,BellUp,10.0055,11.50,9.50,"contains ; ""quotes"" and
+        a wrapped line"
+        PRE,2026-12-11T04:15:00,SCAN,BellUp,BellUp,11,12,10,new evidence
+        POST,2026-12-12T00:15:00Z,SCAN,BellUp,BellUp,11,13,10,exchange evening
+        """);
+    var settings = new CandidateSettings();
+    var retained = new CandidateFileService(builder, properties, new SilentLogger(), settings: settings);
+    var original = await retained.ReadAsync(path);
+    await retained.WriteAsync(path, original, []);
+    var archivePath = Path.Combine(directory.FullName, "candidates-archive.csv");
+    var archive = await File.ReadAllTextAsync(archivePath);
+    Check((await retained.ReadAsync(path)).SameDayCandidates.Select(row => row.Ticker)
+        .ToHashSet().SetEquals(["PRE", "POST"]), "Premarket and offset-based evening share one exchange date");
+    Check(archive.Contains("LegacyEvidence") && archive.Contains("a wrapped line") &&
+        archive.Contains("09:30:01.1234567") && archive.Contains("10.0055"),
+        "Candidate archive preserves original precision, unknown headers and quoted multiline fields");
+
+    using (File.Open(archivePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+    using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        await retained.WriteAsync(path, original, []);
+    Check(archive == await File.ReadAllTextAsync(archivePath) &&
+        (await retained.ReadHistoryAsync(path)).SameDayCandidates.Count == 3,
+        "A retry with open readers preserves the archived snapshot and exposes it once");
+
+    settings.Get().KeepRecentScanDates = 2;
+    var recent = await retained.ReadAsync(path);
+    await retained.WriteAsync(path, recent, [recent.SameDayCandidates[0]]);
+    Check((await retained.ReadAsync(path)).SameDayCandidates.Count == 3 &&
+        (await retained.ReadHistoryAsync(path)).SameDayCandidates.Count == 3,
+        "Expanding the working window restores dates without duplicating history");
+    await retained.WriteAsync(path, await retained.ReadAsync(path), []);
+    Check((await retained.ReadHistoryAsync(path)).SameDayCandidates.Count == 3,
+        "A rewritten restored date still takes precedence over its precise archival copy");
+    settings.Get().KeepRecentScanDates = 1;
+    await retained.WriteAsync(path, await retained.ReadAsync(path), []);
+    Check(archive == await File.ReadAllTextAsync(archivePath),
+        "Trimming a rewritten restored date keeps the single precise archival copy");
 }
 finally
 {
@@ -57,6 +99,12 @@ Console.WriteLine("Execution CSV checks passed.");
 static void Check(bool passed, string message)
 {
     if (!passed) throw new InvalidOperationException(message);
+}
+
+sealed class CandidateSettings : IGetCandidatesSettingsProvider
+{
+    private readonly GetCandidatesSettings _settings = new() { KeepRecentScanDates = 1 };
+    public GetCandidatesSettings Get() => _settings;
 }
 
 sealed class SilentLogger : ITextLogger

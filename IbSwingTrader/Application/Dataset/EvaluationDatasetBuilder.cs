@@ -40,7 +40,7 @@ namespace IbSwingTrader.Application.Dataset
             var rows = await _evaluationDatasetCsvService.ReadAsync(path);
             var settings = _buildEvaluationDatasetSettingsProvider.Get();
             rows.Sort((left, right) => CompareRows(left, right, settings));
-            await _evaluationDatasetCsvService.WriteAsync(path, rows);
+            await WriteReportFileAsync(path, rows);
             _logger.Info($"Evaluation dataset sorted: {path}; rows={rows.Count}. No report filters or metric recalculation applied.");
         }
 
@@ -383,7 +383,7 @@ namespace IbSwingTrader.Application.Dataset
             try
             {
                 await _evaluationDatasetCsvService.WriteAsync(temporary, rows);
-                File.Move(temporary, path, overwrite: true);
+                ReportCsvFile.ReplacePreparedFile(temporary, path);
             }
             finally
             {
@@ -469,7 +469,7 @@ namespace IbSwingTrader.Application.Dataset
         private async Task<List<RankedCandidateSnapshot>> LoadCurrentCandidatesAsync()
         {
             var path = _pathService.GetCandidatesFile();
-            var document = await _candidateFileService.ReadAsync(path);
+            var document = await _candidateFileService.ReadHistoryAsync(path);
 
             var primaryCandidates = document.Candidates
                 .Select(x =>

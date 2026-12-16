@@ -8,7 +8,8 @@ namespace IbSwingTrader.Application.Dataset
     public class EvaluationDatasetCsvService(
         INumberTextFormatter numberFormatter,
         IArrayCellFormatter arrayCellFormatter,
-        IObjectPropertyReader objectPropertyReader) : IEvaluationDatasetCsvService
+        IObjectPropertyReader objectPropertyReader,
+        IAgentPathService? paths = null) : IEvaluationDatasetCsvService
     {
         private readonly INumberTextFormatter _fmt = numberFormatter;
         private readonly IArrayCellFormatter _arrayFmt = arrayCellFormatter;
@@ -120,6 +121,8 @@ namespace IbSwingTrader.Application.Dataset
             var properties = _propertyReader
                 .GetOrderedProperties(typeof(EvaluationDatasetRow))
                 .ToList();
+            if (paths is not null && ReportColumns.IsWorkingEvaluationPath(path, paths))
+                properties = ReportColumns.Apply(properties, property => property.Name, paths, "Evaluation").ToList();
             var sb = new StringBuilder();
             sb.AppendLine(string.Join(",", properties.Select(x => Escape(x.Name))));
 

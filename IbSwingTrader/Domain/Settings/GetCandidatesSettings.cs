@@ -5,6 +5,7 @@ namespace IbSwingTrader.Domain.Settings
         public int RowsPerScan { get; set; }
         public bool UseWishListFirst { get; set; }
         public int MaxWishListItems { get; set; }
+        public int KeepRecentScanDates { get; set; } = 30;
         public ReversalWatchListSettings ReversalWatchList { get; set; } = new();
 
         public List<ScanCodeSettings> ScanCodes { get; set; } = [];

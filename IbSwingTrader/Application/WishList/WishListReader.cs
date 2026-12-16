@@ -6,7 +6,8 @@ namespace IbSwingTrader.Application.WishList
 {
     public class WishListReader(
         IObjectPropertyReader objectPropertyReader,
-        ITextLogger logger) : IWishListReader
+        ITextLogger logger,
+        IAgentPathService? paths = null) : IWishListReader
     {
         private static readonly JsonSerializerOptions JsonSerializerOptions = new()
         {
@@ -226,14 +227,15 @@ namespace IbSwingTrader.Application.WishList
                 Directory.CreateDirectory(folder);
 
             var table = WishListCsvTableBuilder.Build(items, _propertyReader);
+            var headers = ReportColumns.Apply(table.Headers, name => name, paths, "Watchlist").ToArray();
             var sb = new StringBuilder();
 
-            if (table.Headers.Count > 0)
-                sb.AppendLine(string.Join(",", table.Headers.Select(EscapeCsv)));
+            if (headers.Length > 0)
+                sb.AppendLine(string.Join(",", headers.Select(EscapeCsv)));
 
             foreach (var row in table.Rows)
             {
-                var values = table.Headers
+                var values = headers
                     .Select(header => row.TryGetValue(header, out var value) ? value : string.Empty)
                     .Select(EscapeCsv);
 

@@ -410,6 +410,19 @@ Performance lever for research generation.
 
 ## Evaluation dataset settings
 
+### `GetCandidates.KeepRecentScanDates`
+
+Default 30 distinct exchange dates with scans in `Tickers/candidates.csv`.
+Premarket and after-hours on a date share one slot in retention. Zero disables
+trimming. The CLI writes `Tickers/candidates-archive.csv` first and replaces
+the working CSV atomically. Increasing the window can restore dates on the next
+scan. Evaluation, dataset rebuilds and research read both files by saved plan key.
+Expanding the working window also keeps the recoverable archive copies.
+
+The CLI applies `.ibst-terminal.json` report column preferences when writing
+working candidate, watchlist and evaluation dataset CSVs. Archive order is
+independent of these preferences.
+
 ### `BuildEvaluationDataset.KeepRecentScanRuns`
 
 Default30. Retains complete latest distinct ScanTime batches and actionable
