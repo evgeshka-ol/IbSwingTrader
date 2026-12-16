@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using IbST.Terminal.Charts;
 using IbST.Terminal.Reports;
 using System.Security;
 using System.Text.Json;
@@ -21,6 +22,10 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         WorkspaceTabs.Items.Remove(SettingsTab);
         RestoreWorkspace();
+        TickerChart.BusyChanged += ChartHeaderActivity.Show;
+        WatchlistReport.ChartRequested += ShowChart;
+        ScanReport.ChartRequested += ShowChart;
+        EvaluationReport.ChartRequested += ShowChart;
         Opened += (_, _) =>
         {
             StartRunHistory();
@@ -83,8 +88,16 @@ public sealed partial class MainWindow : Window
             ShowSelectedReport();
     }
 
+    private void ShowChart(ChartRequest request)
+    {
+        WorkspaceTabs.SelectedItem = ChartTab;
+        TickerChart.Open(request);
+    }
+
     private void ShowSelectedReport()
     {
+        if (WorkspaceTabs.SelectedItem == ChartTab)
+            TickerChart.UseWorkspace(_dataFolder);
         var report = (WorkspaceTabs.SelectedItem as TabItem)?.Content as ReportView;
         if (report != _activeReport)
         {
@@ -182,7 +195,10 @@ public sealed partial class MainWindow : Window
             SettingsStatus.Text = "Data folder saved.";
             ShowDataFolder();
             if (folderChanged)
+            {
+                TickerChart.UseWorkspace(_dataFolder);
                 StartRunHistory();
+            }
         }
         catch (Exception ex) when (IsSettingsError(ex))
         {
@@ -193,6 +209,7 @@ public sealed partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         _activeReport?.Pause();
+        TickerChart.Close();
         _historyRefresh?.Cancel();
         _logRefresh?.Cancel();
         if (_saveWindowSize && _dataFolder is not null && WindowState == WindowState.Normal)

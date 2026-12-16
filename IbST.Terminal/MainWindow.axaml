@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:charts="using:IbST.Terminal.Charts"
         xmlns:reports="using:IbST.Terminal.Reports"
         x:Class="IbST.Terminal.MainWindow"
         Title="IbST Terminal"
@@ -120,8 +121,14 @@
       <TabItem Header="Evaluation Dataset">
         <reports:ReportView x:Name="EvaluationReport" />
       </TabItem>
-      <TabItem Header="Chart">
-        <TextBlock Classes="workspace-status" Text="Charts are unavailable." />
+      <TabItem x:Name="ChartTab">
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="6">
+            <charts:ChartActivity x:Name="ChartHeaderActivity" Width="16" Height="16" IsVisible="False" />
+            <TextBlock Text="Chart" VerticalAlignment="Center" />
+          </StackPanel>
+        </TabItem.Header>
+        <charts:ChartView x:Name="TickerChart" />
       </TabItem>
       <TabItem Header="Agent Terminal">
         <TextBlock Classes="workspace-status" Text="The agent terminal is unavailable." />

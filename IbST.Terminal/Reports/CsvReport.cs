@@ -44,6 +44,18 @@ public sealed class ReportRow(string[] fields, int position)
 
 internal sealed record ReportSnapshot(ReportVersion Version, string[] Columns, ReportRow[] Rows);
 
+internal sealed class ReportRecord(string[] columns, string[] fields)
+{
+    public string this[string name]
+    {
+        get
+        {
+            var index = Array.FindIndex(columns, column => column.Equals(name, StringComparison.OrdinalIgnoreCase));
+            return index < 0 ? string.Empty : fields[index].Trim();
+        }
+    }
+}
+
 internal static class CsvReportReader
 {
     public static ReportSnapshot Read(string path, ReportDefinition definition, ReportVersion version,
@@ -89,6 +101,21 @@ internal static class CsvReportReader
             reportRows?.Invoke(columns, rows.GetRange(published, rows.Count - published).ToArray());
             published = rows.Count;
             interval.Restart();
+        }
+    }
+
+    public static IEnumerable<ReportRecord> FindTicker(string path, ReportDefinition definition, string ticker,
+        CancellationToken cancellation)
+    {
+        using var parser = OpenReport(path, definition, out var columns);
+        var index = Array.FindIndex(columns, name => name.Equals("Ticker", StringComparison.OrdinalIgnoreCase));
+        while (!parser.EndOfData)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var fields = parser.ReadFields();
+            if (fields?.Length == columns.Length &&
+                fields[index].Trim().Equals(ticker, StringComparison.OrdinalIgnoreCase))
+                yield return new ReportRecord(columns, fields);
         }
     }
 

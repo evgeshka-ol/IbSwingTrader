@@ -8,6 +8,21 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Compile the scanner's pure market-time and indicator code without a runtime CLI dependency. -->
+    <Compile Include="../IbSwingTrader/Common/Time/MarketTime.cs" Link="Market/MarketTime.cs" />
+    <Compile Include="../IbSwingTrader/Common/Time/NativeH4Clock.cs" Link="Market/NativeH4Clock.cs" />
+    <Compile Include="../IbSwingTrader/Domain/Market/Candle.cs" Link="Market/Candle.cs" />
+    <Compile Include="../IbSwingTrader/Domain/Market/Timeframe.cs" Link="Market/Timeframe.cs" />
+    <Compile Include="../IbSwingTrader/Domain/Dataset/FeatureSet.cs" Link="Market/FeatureSet.cs" />
+    <Compile Include="../IbSwingTrader/Domain/Settings/RecentSeriesWindow.cs" Link="Market/RecentSeriesWindow.cs" />
+    <Compile Include="../IbSwingTrader/Abstractions/Dataset/IFeatureEngine.cs" Link="Market/IFeatureEngine.cs" />
+    <Compile Include="../IbSwingTrader/Application/Dataset/FeatureEngine.cs" Link="Market/FeatureEngine.cs" />
+    <Using Include="IbSwingTrader.Domain.Market" />
+    <Using Include="IbSwingTrader.Domain.Dataset" />
+    <Using Include="IbSwingTrader.Abstractions.Dataset" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="12.2.1" />
     <PackageReference Include="Avalonia.Controls.DataGrid" Version="12.1.2" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.1" />

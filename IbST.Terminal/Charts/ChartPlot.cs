@@ -1,0 +1,321 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+
+namespace IbST.Terminal.Charts;
+
+internal sealed record ChartViewport(int First, int Length);
+
+public sealed class ChartPlot : Control
+{
+    private static readonly IBrush Ink = Brush.Parse("#27374A");
+    private static readonly IPen GridLine = new Pen(Brush.Parse("#E2E8F0"));
+    private static readonly IPen Guide = new Pen(Brush.Parse("#8EA0B5"), 1, DashStyle.Dash);
+    private static readonly IBrush Up = Brush.Parse("#078271");
+    private static readonly IBrush Down = Brush.Parse("#B93E51");
+    private static readonly IPen UpWick = new Pen(Up);
+    private static readonly IPen DownWick = new Pen(Down);
+    private static readonly IPen Band = new Pen(Brush.Parse("#527CAE"), 1.3);
+    private static readonly IPen Middle = new Pen(Brush.Parse("#AC681B"), 1.45);
+    private static readonly IPen Rsi = new Pen(Brush.Parse("#7758B1"), 1.6);
+    private static readonly IPen Macd = new Pen(Brush.Parse("#1A639C"), 1.6);
+    private static readonly IPen Signal = new Pen(Brush.Parse("#AC681B"), 1.6);
+    private static readonly Typeface PlotFont = new("Segoe UI");
+    private static readonly (ChartMetric First, ChartMetric Last, string Caption)[] Panels =
+    [
+        (ChartMetric.Open, ChartMetric.Lower, "OHLC · Bollinger"),
+        (ChartMetric.Rsi, ChartMetric.Rsi, "RSI"),
+        (ChartMetric.Macd, ChartMetric.Histogram, "MACD · Signal · Histogram")
+    ];
+
+    private const double Left = 12;
+    private const double Right = 60;
+    private ChartData? _data;
+    private ChartViewport _viewport = new(0, 0);
+    private Point? _pointer;
+    private double? _dragStart;
+    private int _dragFirst;
+
+    internal ChartViewport Viewport => _viewport;
+
+    internal void Show(ChartData? data, ChartViewport? viewport = null)
+    {
+        _data = data;
+        _pointer = null;
+        _dragStart = null;
+        SetViewport(viewport ?? new ChartViewport(0, data?.Count ?? 0));
+    }
+
+    internal void ResetZoom() => SetViewport(new ChartViewport(0, _data?.Count ?? 0));
+
+    private void SetViewport(ChartViewport view)
+    {
+        var count = _data?.Count ?? 0;
+        var length = Math.Clamp(view.Length, Math.Min(count, 5), count);
+        _viewport = new ChartViewport(Math.Clamp(view.First, 0, count - length), length);
+        InvalidateVisual();
+    }
+
+    public override void Render(DrawingContext context)
+    {
+        base.Render(context);
+        Draw(context, Bounds.Size, _pointer);
+    }
+
+    internal byte[] MakePreview()
+    {
+        using var bitmap = new RenderTargetBitmap(new PixelSize(420, 290), new Vector(96, 96));
+        using (var context = bitmap.CreateDrawingContext())
+            Draw(context, new Size(420, 290), null);
+        using var buffer = new MemoryStream();
+        bitmap.Save(buffer, PngBitmapEncoderOptions.Default);
+        return buffer.ToArray();
+    }
+
+    private void Draw(DrawingContext context, Size size, Point? pointer)
+    {
+        context.DrawRectangle(Brushes.White, null, new Rect(size));
+        if (_data is null || _viewport.Length == 0 || size.Width <= Left + Right || size.Height < 110)
+            return;
+
+        var width = size.Width - Left - Right;
+        var height = size.Height - 30;
+        var top = 0d;
+        var hover = pointer is { } position && position.X >= Left && position.X < Left + width
+            ? _viewport.First + (int)((position.X - Left) / width * _viewport.Length) : (int?)null;
+        for (var index = 0; index < Panels.Length; index++)
+        {
+            var panelHeight = height * (index == 0 ? 0.52 : 0.24);
+            var (first, last, caption) = Panels[index];
+            var area = new Rect(Left, top + 23, width, panelHeight - 24);
+            DrawPanel(context, area, first, last, caption, hover);
+            top += panelHeight;
+        }
+
+        var ticks = Math.Min(_viewport.Length, Math.Max(2, (int)width / 105));
+        for (var tick = 0; tick < ticks; tick++)
+        {
+            var index = _viewport.First + (ticks > 1 ? tick * (_viewport.Length - 1) / (ticks - 1) : 0);
+            var label = _data.Observation(index, compact: true);
+            var text = Format(label);
+            var x = Math.Clamp(X(index, width) - text.Width / 2, Left, Left + Math.Max(0, width - text.Width));
+            context.DrawText(text, new Point(x, height + 3));
+        }
+        if (hover is { } selected)
+        {
+            var text = Format(_data.Observation(selected));
+            context.DrawText(text, new Point(Left, height + 16));
+        }
+    }
+
+    private void DrawPanel(DrawingContext context, Rect area, ChartMetric first, ChartMetric last,
+        string caption, int? hover)
+    {
+        var series = _data!.Series.Where(item => item.Metric >= first && item.Metric <= last).ToArray();
+        var values = series.SelectMany(item => Observations(item)).Select(point => point.Value).ToArray();
+        Text(context, caption, new Point(Left, area.Top - 19), 12);
+        context.DrawRectangle(null, GridLine, area);
+        if (values.Length == 0)
+        {
+            Text(context, "No values in this range", new Point(area.X + 8, area.Top + 5), 11);
+            return;
+        }
+
+        var (min, max) = first == ChartMetric.Rsi ? (0d, 100d)
+            : first == ChartMetric.Macd ? (Math.Min(0, values.Min()), Math.Max(0, values.Max()))
+            : (values.Min(), values.Max());
+        var padding = max > min ? (max - min) * 0.08 : Math.Max(Math.Abs(max) * 0.02, 0.01);
+        if (first != ChartMetric.Rsi)
+            (min, max) = (min - padding, max + padding);
+        double Y(double value) => area.Bottom - area.Height * (value - min) / (max - min);
+
+        var levels = first == ChartMetric.Rsi ? new[] { 70d, 50, 30 }
+            : first == ChartMetric.Macd ? [max, 0, min] : [max, (max + min) / 2, min];
+        foreach (var level in levels)
+        {
+            var y = Y(level);
+            context.DrawLine(GridLine, new Point(area.Left, y), new Point(area.Right, y));
+            Text(context, level.ToString("0.##", CultureInfo.InvariantCulture), new Point(area.Right + 5, y - 7), 10);
+        }
+
+        using (context.PushClip(area))
+        {
+            foreach (var divider in _data.Dividers.Where(InView))
+            {
+                var x = X(divider, area.Width);
+                context.DrawLine(Guide, new Point(x, area.Top), new Point(x, area.Bottom));
+            }
+
+            var completeOhlc = first == ChartMetric.Open && DrawCandles(context, area.Width, series, Y);
+            foreach (var item in series)
+            {
+                if (item.Metric <= ChartMetric.Close && completeOhlc)
+                    continue;
+                DrawSeries(context, area.Width, item, Y);
+            }
+
+            if (hover is { } selected)
+            {
+                var x = X(selected, area.Width);
+                context.DrawLine(Guide, new Point(x, area.Top), new Point(x, area.Bottom));
+            }
+        }
+
+        if (hover is { } observation)
+        {
+            var details = string.Join("   ", series.Select(item => (item.Label, Value: At(item, observation)))
+                .Where(item => item.Value.HasValue)
+                .Select(item => $"{item.Label} {item.Value:0.##}"));
+            using (context.PushClip(new Rect(Left + 156, area.Top - 21, Math.Max(0, area.Width - 156), 20)))
+                Text(context, details, new Point(Left + 156, area.Top - 17), 10);
+        }
+    }
+
+    private bool DrawCandles(DrawingContext context, double width, ChartSeries[] series, Func<double, double> y)
+    {
+        var ohlc = series.Where(item => item.Metric <= ChartMetric.Close).OrderBy(item => item.Metric).ToArray();
+        if (ohlc.Length != 4 || ohlc.Select(item => (item.FromCache, item.Values.Length)).Distinct().Count() != 1)
+            return false;
+
+        var bodyWidth = Math.Clamp(width / _viewport.Length * 0.6, 1, 16);
+        var drewCandle = false;
+        for (var i = _viewport.First; i < _viewport.First + _viewport.Length; i++)
+        {
+            if (At(ohlc[0], i) is not { } open || At(ohlc[1], i) is not { } high ||
+                At(ohlc[2], i) is not { } low || At(ohlc[3], i) is not { } close ||
+                high < Math.Max(open, close) || low > Math.Min(open, close))
+                continue;
+            var x = X(i, width);
+            var up = close >= open;
+            context.DrawLine(up ? UpWick : DownWick, new Point(x, y(high)), new Point(x, y(low)));
+            var first = y(open);
+            var last = y(close);
+            context.DrawRectangle(up ? Up : Down, null,
+                new Rect(x - bodyWidth / 2, Math.Min(first, last), bodyWidth, Math.Max(1, Math.Abs(first - last))));
+            drewCandle = true;
+        }
+        return drewCandle;
+    }
+
+    private void DrawSeries(DrawingContext context, double width, ChartSeries series, Func<double, double> y)
+    {
+        var pen = series.Metric switch
+        {
+            ChartMetric.Upper or ChartMetric.Lower => Band,
+            ChartMetric.Middle => Middle,
+            ChartMetric.Rsi => Rsi,
+            ChartMetric.Signal => Signal,
+            ChartMetric.Open or ChartMetric.Low => Middle,
+            _ => Macd
+        };
+        (int Index, Point Point)? previous = null;
+        foreach (var (index, value) in Observations(series))
+        {
+            var point = new Point(X(index, width), y(value));
+            if (series.Metric == ChartMetric.Histogram)
+            {
+                var barWidth = Math.Clamp(width / _viewport.Length * 0.55, 1, 13);
+                var zero = y(0);
+                context.DrawRectangle(value >= 0 ? Up : Down, null,
+                    new Rect(point.X - barWidth / 2, Math.Min(point.Y, zero), barWidth, Math.Abs(point.Y - zero)));
+            }
+            else if (previous is { } prior && prior.Index == index - 1)
+            {
+                context.DrawLine(pen, prior.Point, point);
+            }
+            else
+            {
+                context.DrawEllipse(pen.Brush, null, point, 1.5, 1.5);
+            }
+            previous = (index, point);
+        }
+    }
+
+    private IEnumerable<(int Index, double Value)> Observations(ChartSeries series)
+    {
+        var start = _data!.Start(series);
+        var stop = Math.Min(start + series.Values.Length, _viewport.First + _viewport.Length);
+        for (var i = Math.Max(start, _viewport.First); i < stop; i++)
+        {
+            if (series.Values[i - start] is { } value)
+                yield return (i, value);
+        }
+    }
+
+    private double? At(ChartSeries series, int index)
+    {
+        var offset = index - _data!.Start(series);
+        return offset >= 0 && offset < series.Values.Length ? series.Values[offset] : null;
+    }
+
+    private bool InView(int index) => index >= _viewport.First && index < _viewport.First + _viewport.Length;
+
+    private double X(int index, double width) =>
+        Left + (index - _viewport.First + 0.5) / _viewport.Length * width;
+
+    private static FormattedText Format(string value, double size = 10) =>
+        new(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, PlotFont, size, Ink);
+
+    private static void Text(DrawingContext context, string value, Point point, double size) =>
+        context.DrawText(Format(value, size), point);
+
+    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
+    {
+        base.OnPointerWheelChanged(e);
+        var width = Bounds.Width - Left - Right;
+        if (_data is null || _viewport.Length == 0 || width <= 0 || e.Delta.Y == 0)
+            return;
+        var length = e.Delta.Y > 0 ? (int)Math.Floor(_viewport.Length / 1.25)
+            : (int)Math.Ceiling(_viewport.Length * 1.25);
+        length = Math.Clamp(length, Math.Min(_data.Count, 5), _data.Count);
+        var fraction = Math.Clamp((e.GetPosition(this).X - Left) / width, 0, 1);
+        SetViewport(new ChartViewport(_viewport.First + (int)Math.Round((_viewport.Length - length) * fraction), length));
+        e.Handled = true;
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (_viewport.Length == 0 || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+        _dragStart = e.GetPosition(this).X;
+        _dragFirst = _viewport.First;
+        e.Pointer.Capture(this);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        _pointer = e.GetPosition(this);
+        var width = Bounds.Width - Left - Right;
+        if (_dragStart is { } start && width > 0)
+        {
+            var change = (int)Math.Round((start - _pointer.Value.X) * _viewport.Length / width);
+            SetViewport(new ChartViewport(_dragFirst + change, _viewport.Length));
+        }
+        InvalidateVisual();
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (e.Pointer.Captured == this)
+            e.Pointer.Capture(null);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        _dragStart = null;
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        _pointer = null;
+        InvalidateVisual();
+    }
+}
