@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using IbST.Terminal.Reports;
 using System.Security;
 using System.Text.Json;
 
@@ -10,6 +11,7 @@ public sealed partial class MainWindow : Window
 {
     private readonly WorkspaceSettingsStore _settings = new();
     private TabItem? _previousTab;
+    private ReportView? _activeReport;
     private string? _dataFolder;
     private string? _settingsWarning;
     private bool _saveWindowSize;
@@ -19,7 +21,11 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         WorkspaceTabs.Items.Remove(SettingsTab);
         RestoreWorkspace();
-        Opened += (_, _) => StartRunHistory();
+        Opened += (_, _) =>
+        {
+            StartRunHistory();
+            ShowSelectedReport();
+        };
     }
 
     private void RestoreWorkspace()
@@ -68,11 +74,26 @@ public sealed partial class MainWindow : Window
 
     private void RememberTab(object? sender, SelectionChangedEventArgs e)
     {
-        if (e.Source == sender && sender is TabControl { SelectedItem: TabItem selected } &&
-            selected != SettingsTab)
-        {
+        if (e.Source != sender || sender is not TabControl { SelectedItem: TabItem selected })
+            return;
+
+        if (selected != SettingsTab)
             _previousTab = selected;
+        if (IsLoaded)
+            ShowSelectedReport();
+    }
+
+    private void ShowSelectedReport()
+    {
+        var report = (WorkspaceTabs.SelectedItem as TabItem)?.Content as ReportView;
+        if (report != _activeReport)
+        {
+            _activeReport?.Pause();
+            _activeReport = report;
         }
+        if (report is not null)
+            report.Activate(_dataFolder, report == WatchlistReport ? ReportKind.Watchlist :
+                report == ScanReport ? ReportKind.Scan : ReportKind.Evaluation);
     }
 
     private void OpenSettings(object? sender, RoutedEventArgs e)
@@ -158,7 +179,7 @@ public sealed partial class MainWindow : Window
             _saveWindowSize = true;
             _settingsWarning = null;
             DataFolderInput.Text = dataFolder;
-            SettingsStatus.Text = "Project folder saved.";
+            SettingsStatus.Text = "Data folder saved.";
             ShowDataFolder();
             if (folderChanged)
                 StartRunHistory();
@@ -171,6 +192,7 @@ public sealed partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        _activeReport?.Pause();
         _historyRefresh?.Cancel();
         _logRefresh?.Cancel();
         if (_saveWindowSize && _dataFolder is not null && WindowState == WindowState.Normal)
