@@ -22,14 +22,16 @@
                    FontSize="16" FontWeight="SemiBold" Foreground="#F1F5F9" />
         <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" Margin="0,14,0,12">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
-            <TextBox x:Name="HistoryFilter" Watermark="Filter by date"
+            <TextBox x:Name="HistoryFilter" PlaceholderText="Filter by date"
                      AutomationProperties.Name="Filter run history by date" TextChanged="FilterHistory" />
             <Button Grid.Column="1" Content="×" Click="ClearHistoryFilter"
                     AutomationProperties.Name="Clear date filter" ToolTip.Tip="Clear date filter" />
           </Grid>
-          <TreeView x:Name="HistoryTree" Grid.Row="1" Margin="0,10,0,0"
-                    RequestedThemeVariant="Dark" Background="Transparent" Foreground="#F1F5F9"
-                    AutomationProperties.Name="Run history" SelectionChanged="SelectHistoryEntry" />
+          <ThemeVariantScope Grid.Row="1" RequestedThemeVariant="Dark">
+            <TreeView x:Name="HistoryTree" Margin="0,10,0,0"
+                      Background="Transparent" Foreground="#F1F5F9"
+                      AutomationProperties.Name="Run history" SelectionChanged="SelectHistoryEntry" />
+          </ThemeVariantScope>
           <TextBlock x:Name="HistoryStatus" Grid.Row="2" Foreground="#BECBDC" TextWrapping="Wrap" />
         </Grid>
         <StackPanel Grid.Row="2" Spacing="8">
