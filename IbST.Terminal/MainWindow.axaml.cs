@@ -99,6 +99,8 @@ public sealed partial class MainWindow : Window
     {
         if (WorkspaceTabs.SelectedItem == ChartTab)
             TickerChart.UseWorkspace(_dataFolder);
+        if (WorkspaceTabs.SelectedItem == AgentTerminalTab)
+            AgentTerminalPanel.Activate(_dataFolder);
         var report = (WorkspaceTabs.SelectedItem as TabItem)?.Content as ReportView;
         if (report != _activeReport)
         {
@@ -199,6 +201,7 @@ public sealed partial class MainWindow : Window
             if (folderChanged)
             {
                 TickerChart.UseWorkspace(_dataFolder);
+                AgentTerminalPanel.UseWorkspace(_dataFolder);
                 ScannerSettings.UseWorkspace(_dataFolder);
                 StartRunHistory();
             }
@@ -213,6 +216,7 @@ public sealed partial class MainWindow : Window
     {
         _activeReport?.Pause();
         TickerChart.Close();
+        AgentTerminalPanel.Close();
         _historyRefresh?.Cancel();
         _logRefresh?.Cancel();
         _manualAvailability?.Cancel();
