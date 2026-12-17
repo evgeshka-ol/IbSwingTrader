@@ -53,6 +53,10 @@
 
     <TabControl x:Name="WorkspaceTabs" Grid.Column="1" Margin="16,10,16,16" SelectedIndex="0"
                 SelectionChanged="RememberTab">
+      <TabControl.Resources>
+        <SolidColorBrush x:Key="TabItemHeaderBackgroundUnselectedPointerOver" Color="#282F39" />
+        <SolidColorBrush x:Key="TabItemHeaderBackgroundSelectedPointerOver" Color="#2D3744" />
+      </TabControl.Resources>
       <TabItem x:Name="RunLogTab" AutomationProperties.Name="Run Log">
         <TabItem.Header>
           <StackPanel Orientation="Horizontal" Spacing="7">
