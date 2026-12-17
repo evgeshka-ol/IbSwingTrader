@@ -36,6 +36,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets/Terminal.png" />
+    <None Update="ThirdPartyNotices.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

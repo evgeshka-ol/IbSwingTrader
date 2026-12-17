@@ -119,7 +119,8 @@ public sealed class ChartPlot : Control
     {
         var series = _data!.Series.Where(item => item.Metric >= first && item.Metric <= last).ToArray();
         var values = series.SelectMany(item => Observations(item)).Select(point => point.Value).ToArray();
-        Text(context, caption, new Point(Left, area.Top - 19), 12);
+        var heading = Format(caption, 12);
+        context.DrawText(heading, new Point(Left, area.Top - 19));
         context.DrawRectangle(null, GridLine, area);
         if (values.Length == 0)
         {
@@ -182,12 +183,37 @@ public sealed class ChartPlot : Control
         }
 
         if (hover is { } observation)
+            DrawValues(context, area, series, observation, Left + heading.Width + 12);
+    }
+
+    private void DrawValues(DrawingContext context, Rect area, ChartSeries[] series, int observation, double x)
+    {
+        if (x >= area.Right)
+            return;
+
+        using var clip = context.PushClip(new Rect(x, area.Top - 21, area.Right - x, 20));
+        foreach (var item in series)
         {
-            var details = string.Join("   ", series.Select(item => (item.Label, Value: At(item, observation)))
-                .Where(item => item.Value.HasValue)
-                .Select(item => $"{item.Label} {item.Value:0.##}"));
-            using (context.PushClip(new Rect(Left + 156, area.Top - 21, Math.Max(0, area.Width - 156), 20)))
-                Text(context, details, new Point(Left + 156, area.Top - 17), 10);
+            if (At(item, observation) is not { } value)
+                continue;
+
+            var (label, color) = item.Metric switch
+            {
+                ChartMetric.Open => ("O", Ink),
+                ChartMetric.High => ("H", Ink),
+                ChartMetric.Low => ("L", Ink),
+                ChartMetric.Close => ("C", Ink),
+                ChartMetric.Upper => ("BB U", Band.Brush),
+                ChartMetric.Middle => ("BB M", Middle.Brush),
+                ChartMetric.Lower => ("BB L", Band.Brush),
+                _ => (item.Label, Ink)
+            };
+            var number = value.ToString(item.Metric <= ChartMetric.Lower ? "0.00" : "0.##", CultureInfo.InvariantCulture);
+            var text = Format($"{label}:{number}", 10, color);
+            context.DrawText(text, new Point(x, area.Top - 17));
+            x += text.Width + 8;
+            if (x >= area.Right)
+                break;
         }
     }
 

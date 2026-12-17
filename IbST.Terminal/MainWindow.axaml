@@ -42,12 +42,12 @@
                     AutomationProperties.Name="Run history" SelectionChanged="SelectHistoryEntry" />
           <TextBlock x:Name="HistoryStatus" Grid.Row="2" Foreground="#9BA8B8" TextWrapping="Wrap" />
         </Grid>
-        <StackPanel Grid.Row="2" Spacing="8">
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto" ColumnSpacing="8">
           <TextBlock x:Name="DataFolderStatus" Foreground="#9BA8B8" FontSize="12"
-                     TextTrimming="CharacterEllipsis" />
-          <ui:IconButton Glyph="Settings" Label="Settings" Click="OpenSettings"
-                  HorizontalAlignment="Left" />
-        </StackPanel>
+                     VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          <ui:IconButton x:Name="OpenSettingsButton" Grid.Column="1" Glyph="Settings"
+                         Label="Settings" Click="OpenSettings" />
+        </Grid>
       </Grid>
     </Border>
 
