@@ -12,6 +12,7 @@ public sealed partial class ScannerSettingsView : UserControl
     private readonly List<SlotEditor> _slots = [];
     private string? _root;
     private CliConfiguration? _configuration;
+    private ConfigurationForm? _configurationForm;
     private string? _executable;
     private ScannerTask? _task;
     private bool _canEditTask;
@@ -110,19 +111,27 @@ public sealed partial class ScannerSettingsView : UserControl
     {
         _configuration = configuration;
         ConfigurationPath.Text = configuration?.Path;
-        ConfigurationText.Text = configuration?.Contents;
-        ConfigurationText.IsReadOnly = configuration is null;
-        SaveConfigurationButton.IsEnabled = ReloadConfigurationButton.IsEnabled = configuration is not null;
+        _configurationForm = null;
+        ConfigurationFields.Content = null;
+        SaveConfigurationButton.IsEnabled = false;
+        ReloadConfigurationButton.IsEnabled = configuration is not null;
+        if (configuration is null)
+            return;
+
+        _configurationForm = new ConfigurationForm(configuration.Contents);
+        ConfigurationFields.Content = _configurationForm.View;
+        SaveConfigurationButton.IsEnabled = true;
     }
 
     private void SaveConfiguration(object? sender, RoutedEventArgs e)
     {
-        if (_configuration is not { } configuration)
+        if (_configuration is not { } configuration || _configurationForm is not { } form)
             return;
 
         try
         {
-            _configuration = configuration.Save(ConfigurationText.Text ?? "");
+            _configuration = configuration.Save(form.Serialize(configuration.Contents));
+            form.MarkSaved();
             ConfigurationStatus.Text = "CLI settings saved. The next CLI launch will use them.";
             ScheduleChanged?.Invoke();
         }
