@@ -99,6 +99,8 @@ public sealed partial class ScannerSettingsView : UserControl
             ExecutablePath.Text = path;
             SetConfiguration(configuration);
             ConfigurationStatus.Text = "";
+            if (remember)
+                ScheduleChanged?.Invoke();
             _ = configuration.Settings;
         }
         catch (System.Text.Json.JsonException ex)

@@ -61,6 +61,10 @@ old local triggers/action arguments; see the [Windows guide](../../../guides/sca
 Task Scheduler may show the next unused UTC candidate rather than the next
 actual scanner start. Fixed ET slots do not automatically move on early-close days.
 
+The terminal's manual scan and evaluation use the same wrapper lock as the
+scheduled chain. Manual runs execute one command, write their own journal, and
+do not claim a scheduled slot.
+
 The UTC trigger mechanism uses explicit StartBoundary timezone information:
 [Microsoft Trigger.StartBoundary](https://learn.microsoft.com/en-us/windows/win32/taskschd/trigger-startboundary).
 

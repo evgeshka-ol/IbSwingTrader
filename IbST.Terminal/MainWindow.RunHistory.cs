@@ -29,11 +29,18 @@ public sealed partial class MainWindow
 
     private RunCatalog? _historyCatalog;
 
-    private void ReloadRunSchedule() => _historyCatalog?.InvalidateSchedule();
+    private void ReloadRunSchedule()
+    {
+        _historyCatalog?.InvalidateSchedule();
+        StartManualAvailability();
+    }
 
     private void StartRunHistory()
     {
         _historyRefresh?.Cancel();
+        _pendingManualEntry = null;
+        _manualError = null;
+        StartManualAvailability();
         _loadingHistory = _dataFolder is not null;
         _followLatest = true;
         HistoryProgress.IsVisible = _loadingHistory;
@@ -167,6 +174,14 @@ public sealed partial class MainWindow
 
     private void UpdateHistory(RunEntry[] entries)
     {
+        if (_pendingManualEntry is { } pending)
+        {
+            if (entries.Any(entry => entry.Key == pending.Key && !ReferenceEquals(entry, pending)))
+                _pendingManualEntry = null;
+            else if (!entries.Any(entry => entry.Key == pending.Key))
+                entries = [pending, .. entries];
+        }
+
         var changed = _runs.Length != entries.Length || _runs.Zip(entries).Any(pair =>
             pair.First.Key != pair.Second.Key || pair.First.Status != pair.Second.Status ||
             pair.First.Started != pair.Second.Started || pair.First.EvaluationSkipped != pair.Second.EvaluationSkipped);
@@ -187,7 +202,7 @@ public sealed partial class MainWindow
 
         if (!_loadingHistory)
             ShowHistoryStatus();
-        _activeRun = _runs.FirstOrDefault(entry => entry.Status == "Running")?.Key;
+        _activeRun = _runs.FirstOrDefault(entry => entry.Status is "Running" or "Starting")?.Key;
         ShowRunSummary();
     }
 
@@ -283,7 +298,8 @@ public sealed partial class MainWindow
                          (entry.Status == "Failed" || session.Key is null)))
             {
                 var status = entry.Status == "Failed" ? "Start failed" : entry.Status;
-                sessionNode.Items.Add(Node(entry.Key, $"{entry.Stage} · {status}", tag: entry.Key));
+                var origin = entry.Origin == "Manual" ? " · Manual" : "";
+                sessionNode.Items.Add(Node(entry.Key, $"{entry.Stage}{origin} · {status}", tag: entry.Key));
             }
         }
     }
@@ -360,8 +376,9 @@ public sealed partial class MainWindow
             ? $"Finished  {DisplayTime(end)} · {entry.Status}{detail}"
             : $"Finished  {entry?.Status ?? "—"}{detail}";
         var planned = entry is { Started: null, Slot: { } slot } ? $"Scheduled for {DisplayTime(JournalText.FromExchange(slot))}." : null;
+        var manual = entry is { Origin: "Manual" } ? $"Manual · {entry.Command}" : null;
         RunDescription.Text = entry is null ? _loadingHistory ? "Loading run history…" : "Select a run to view its log." :
-            string.Join("  ", new[] { planned, entry.Reason }.OfType<string>());
+            string.Join("  ", new[] { planned, manual, entry.Reason }.OfType<string>());
     }
 
     private static string DisplayTime(DateTimeOffset time) =>
