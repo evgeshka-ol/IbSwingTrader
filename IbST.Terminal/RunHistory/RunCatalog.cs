@@ -129,12 +129,18 @@ internal sealed class RunCatalog(string dataFolder)
                     observed.Add(claimed);
 
             foreach (var slot in schedule.SelectMany(version => version.ElapsedSlots(now)).Where(observed.Add))
-                runs.Add(new RunEntry($"missed:{slot:O}", "get-candidates", "Scheduled", slot,
-                    null, null, "Missed", null, []));
+                runs.Add(PlannedEntry(slot, "Missed"));
+
+            var pending = schedule.Select(version => version.NextPendingSlot(now, observed)).Min();
+            if (pending is { } next)
+                runs.Add(PlannedEntry(next, "Not run yet"));
         }
 
         return runs.OrderByDescending(run => run.SortTime).ThenBy(run => run.Key, StringComparer.Ordinal).ToArray();
     }
+
+    private static RunEntry PlannedEntry(DateTime slot, string status) =>
+        new($"slot:{slot:O}", "get-candidates", "Scheduled", slot, null, null, status, null, []);
 
     private IEnumerable<Probe> ReadProbes(IEnumerable<string> paths, CancellationToken cancellation)
     {

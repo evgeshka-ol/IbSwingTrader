@@ -4,6 +4,8 @@ param(
     [Parameter(Mandatory = $true)] [string] $ExePath,
     [Parameter(Mandatory = $true)] [string] $LogDirectory,
     [string] $ScheduleRegisteredUtc,
+    [ValidateSet('get-candidates', 'evaluate-candidates')] [string] $ManualCommand,
+    [string] $ManualJournalPath,
     [string] $AtExchangeCsv = '04:15,16:15',
     [string] $ExchangeDaysCsv = '',
     [ValidatePattern('^([01][0-9]|2[0-3]):[0-5][0-9]$')] [string] $MorningStartExchange = '04:00',
@@ -20,6 +22,10 @@ function Get-ScannerExchangeZone {
 function ConvertTo-ScannerExchangeTime {
     param([datetime] $UtcNow)
     return [TimeZoneInfo]::ConvertTimeFromUtc([datetime]::SpecifyKind($UtcNow, [DateTimeKind]::Utc), (Get-ScannerExchangeZone))
+}
+
+function ConvertTo-ScannerExchangeStamp([datetimeoffset] $Instant) {
+    return [TimeZoneInfo]::ConvertTime($Instant, (Get-ScannerExchangeZone))
 }
 
 function Get-ScannerScheduleDecision {
@@ -46,10 +52,26 @@ function Get-ScannerScheduleDecision {
 }
 
 $scanLock = $null
-$runLog = $null
+$runLog = if ($ManualCommand) { $ManualJournalPath } else { $null }
 function Write-RunStatus([string] $Message) {
-    $line = '{0} [Wrapper] {1}{2}' -f [datetimeoffset]::UtcNow.ToString('O'), $Message, [Environment]::NewLine
+    $time = ConvertTo-ScannerExchangeStamp ([datetimeoffset]::UtcNow)
+    $line = '{0} [Wrapper] {1}{2}' -f $time.ToString('O'), $Message, [Environment]::NewLine
     [IO.File]::AppendAllText($runLog, $line)
+}
+
+function Open-ScannerRunLock([string] $Directory) {
+    $path = Join-Path $Directory 'scanner.lock'
+    # A terminal can briefly open the file while checking whether the scanner is busy.
+    for ($attempt = 0; $attempt -lt 3; $attempt++) {
+        try {
+            return [IO.File]::Open($path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
+        } catch [IO.IOException] {
+            $code = $_.Exception.GetBaseException().HResult -band 0xFFFF
+            if ($code -notin @(32, 33)) { throw }
+            if ($attempt -lt 2) { Start-Sleep -Milliseconds 50 }
+        }
+    }
+    return $null
 }
 
 function Invoke-JournaledCommand([string] $Command) {
@@ -68,29 +90,38 @@ function Invoke-JournaledCommand([string] $Command) {
 }
 
 try {
-    # Use invocation ET even if the scan later crosses midnight or a DST boundary.
-    $invokedAtUtc = (Get-Date).ToUniversalTime()
-    $exchangeDays = @(if ($ExchangeDaysCsv) { $ExchangeDaysCsv.Split(',') | ForEach-Object { [System.DayOfWeek]$_ } })
-    $decision = Get-ScannerScheduleDecision -UtcNow $invokedAtUtc -AtExchange ($AtExchangeCsv.Split(',')) -DaysOfWeek $exchangeDays -MorningStartExchange $MorningStartExchange -MorningEndExchange $MorningEndExchange
-    if (-not $decision.SlotKey) { Write-Verbose 'Skipped: not a scheduled America/New_York slot.'; exit 0 }
-    $evaluateAfterScan = (-not $SkipMorningEvaluation.IsPresent) -and $decision.EvaluateAfterScan
     $resolvedLogs = [IO.Path]::GetFullPath($LogDirectory)
+    if ($ManualCommand) {
+        if (-not $runLog -or -not [IO.File]::Exists($runLog)) {
+            throw "A manual run requires a prepared journal."
+        }
+    } else {
+        # Use invocation ET even if the scan later crosses midnight or a DST boundary.
+        $invokedAtUtc = (Get-Date).ToUniversalTime()
+        $exchangeDays = @(if ($ExchangeDaysCsv) { $ExchangeDaysCsv.Split(',') | ForEach-Object { [System.DayOfWeek]$_ } })
+        $decision = Get-ScannerScheduleDecision -UtcNow $invokedAtUtc -AtExchange ($AtExchangeCsv.Split(',')) -DaysOfWeek $exchangeDays -MorningStartExchange $MorningStartExchange -MorningEndExchange $MorningEndExchange
+        if (-not $decision.SlotKey) { Write-Verbose 'Skipped: not a scheduled America/New_York slot.'; exit 0 }
+        $evaluateAfterScan = (-not $SkipMorningEvaluation.IsPresent) -and $decision.EvaluateAfterScan
+    }
+
     [IO.Directory]::CreateDirectory($resolvedLogs) | Out-Null
-    $chainId = [guid]::NewGuid().ToString('N')
-    $runPrefix = Join-Path $resolvedLogs ('run-{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $chainId)
-    $runLog = "$runPrefix.scan.log"
-    Write-RunStatus "Event=Attempt; Command=get-candidates; Source=Scheduled; RunId=$chainId-scan; Slot=$($decision.SlotKey); ExchangeTime=$($decision.ExchangeNow.ToString('O')); TimeZone=America/New_York; WindowsTimeZone=$([TimeZoneInfo]::Local.Id); Executable=$ExePath; EvaluateAfterScan=$evaluateAfterScan; MorningWindow=$MorningStartExchange-$MorningEndExchange"
+    if (-not $ManualCommand) {
+        $chainId = [guid]::NewGuid().ToString('N')
+        $exchangeStamp = ConvertTo-ScannerExchangeStamp ([datetimeoffset]$invokedAtUtc)
+        $exchangeName = $exchangeStamp.ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+        $runPrefix = Join-Path $resolvedLogs ('run-{0}-{1}' -f $exchangeName, $chainId)
+        $runLog = "$runPrefix.scan.log"
+        Write-RunStatus "Event=Attempt; Command=get-candidates; Source=Scheduled; RunId=$chainId-scan; Slot=$($decision.SlotKey); ExchangeTime=$($exchangeStamp.ToString('O')); TimeZone=America/New_York; WindowsTimeZone=$([TimeZoneInfo]::Local.Id); Executable=$ExePath; EvaluateAfterScan=$evaluateAfterScan; MorningWindow=$MorningStartExchange-$MorningEndExchange"
+    }
 
     $scannerExe = (Resolve-Path -LiteralPath $ExePath).ProviderPath
     $scannerDirectory = Split-Path -Parent $scannerExe
     if (-not (Test-Path -LiteralPath (Join-Path $scannerDirectory 'agentsettings.json') -PathType Leaf)) {
         throw "agentsettings.json not found beside $scannerExe"
     }
-    try {
-        # Shared file handle protects scheduled runners, including differently named tasks.
-        $scanLock = [IO.File]::Open((Join-Path $resolvedLogs 'scanner.lock'), [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
-    } catch [IO.IOException] {
-        Write-RunStatus 'Event=Skipped; Reason=Another scheduled scanner wrapper holds the lock.'
+    $scanLock = Open-ScannerRunLock $resolvedLogs
+    if ($null -eq $scanLock) {
+        Write-RunStatus 'Event=Skipped; Reason=Another scanner run holds the shared lock.'
         exit 0
     }
     $processName = [IO.Path]::GetFileNameWithoutExtension($scannerExe)
@@ -98,6 +129,9 @@ try {
     if ($existing.Count -gt 0) {
         Write-RunStatus "Event=Skipped; Reason=$processName is already running (process IDs: $($existing.Id -join ', '))."
         exit 0
+    }
+    if ($ManualCommand) {
+        exit (Invoke-JournaledCommand $ManualCommand)
     }
     $claimsDirectory = Join-Path $resolvedLogs 'exchange-slots'
     [IO.Directory]::CreateDirectory($claimsDirectory) | Out-Null
@@ -128,7 +162,8 @@ try {
             Write-RunStatus "Event=WrapperFailed; Status=Failed; ExitCode=1; Reason=$reason"
         } catch { }
     }
-    [Console]::Error.WriteLine("Scheduled scanner failed: $failure")
+    $command = if ($ManualCommand) { $ManualCommand } else { 'Scheduled scanner' }
+    [Console]::Error.WriteLine("${command} failed: $failure")
     exit 1
 } finally {
     if ($null -ne $scanLock) { $scanLock.Dispose() }

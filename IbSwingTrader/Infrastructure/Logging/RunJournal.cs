@@ -1,4 +1,5 @@
 using System.Text;
+using IbSwingTrader.Common.Time;
 
 namespace IbSwingTrader.Infrastructure.Logging;
 
@@ -31,7 +32,7 @@ public sealed class RunJournal
 
         lock (_fileLock)
         {
-            var timestamp = DateTimeOffset.UtcNow;
+            var timestamp = MarketTime.ToExchange(DateTimeOffset.UtcNow);
             using var reader = new StringReader(message);
             var lines = new StringBuilder();
             while (reader.ReadLine() is { } line)

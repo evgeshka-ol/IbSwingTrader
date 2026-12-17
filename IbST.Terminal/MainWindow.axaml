@@ -78,8 +78,17 @@
               </Style>
             </Grid.Styles>
           </Grid>
-          <Button Grid.Row="3" Content="Reset order" Click="ResetRunLogOrder"
-                  HorizontalAlignment="Right" Margin="4,6" />
+          <StackPanel Grid.Row="3" Margin="4,6" Spacing="4">
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+              <WrapPanel Orientation="Horizontal">
+                <Button x:Name="RunScanButton" Content="Run Scan" Click="RunScan" IsEnabled="False" Margin="0,0,6,0" />
+                <Button x:Name="RunEvaluationButton" Content="Run Evaluation" Click="RunEvaluation" IsEnabled="False" />
+              </WrapPanel>
+              <Button Grid.Column="1" Content="Reset order" Click="ResetRunLogOrder" />
+            </Grid>
+            <TextBlock x:Name="RunCommandStatus" IsVisible="False" TextWrapping="Wrap" Foreground="#526179"
+                       AutomationProperties.LiveSetting="Polite" />
+          </StackPanel>
           <ListBox x:Name="RunLogRows" Grid.Row="4" Background="White" Margin="4,0"
                    AutomationProperties.Name="Run log messages"
                    SelectionChanged="SelectLogRow" ScrollViewer.HorizontalScrollBarVisibility="Disabled">

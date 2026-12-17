@@ -59,6 +59,22 @@ internal sealed record ScanSchedule(
         }
     }
 
+    internal DateTime? NextPendingSlot(DateTimeOffset now, IReadOnlySet<DateTime> observed)
+    {
+        if (EffectiveUntil is not null || Times.Length == 0 || TradingDays.Count == 0)
+            return null;
+
+        var earliest = now - Grace > EffectiveSince ? now - Grace : EffectiveSince;
+        for (var day = DateOnly.FromDateTime(ToExchange(earliest).DateTime); day < DateOnly.MaxValue; day = day.AddDays(1))
+        foreach (var slot in SlotsOn(day).Order())
+        {
+            var time = FromExchange(slot);
+            if (time >= EffectiveSince && now < time + Grace && !observed.Contains(slot))
+                return slot;
+        }
+        return null;
+    }
+
     private IEnumerable<DateTime> SlotsOn(DateOnly day) =>
         TradingDays.Contains(day.DayOfWeek) && !Holidays.Contains(day)
             ? Times.Select(time => day.ToDateTime(time)) : [];

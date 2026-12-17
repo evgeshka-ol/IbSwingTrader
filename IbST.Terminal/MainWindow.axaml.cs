@@ -215,6 +215,7 @@ public sealed partial class MainWindow : Window
         TickerChart.Close();
         _historyRefresh?.Cancel();
         _logRefresh?.Cancel();
+        _manualAvailability?.Cancel();
         if (_saveWindowSize && _dataFolder is not null && WindowState == WindowState.Normal)
         {
             try
