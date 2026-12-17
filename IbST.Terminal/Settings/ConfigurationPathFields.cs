@@ -1,3 +1,5 @@
+using IbST.Terminal.Presentation;
+using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -22,23 +24,16 @@ internal sealed class ConfigurationPathFields(string cliDirectory, Func<string> 
         var input = new TextBox { Text = value, IsReadOnly = true };
         AutomationProperties.SetName(input, name);
         ToolTip.SetTip(input, root ? "Relative to the CLI executable folder" : "Relative to Data Root");
-        var browse = new Button { Content = "Browse…" };
+        var browse = new IconButton { Glyph = "Folder", Label = output ? "Choose output path…" : "Browse…" };
         AutomationProperties.SetName(browse, $"Browse for {name}");
         var status = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
-        var buttons = new WrapPanel { Children = { browse } };
-        browse.Click += async (_, _) => await Pick(newFile: false);
-
-        if (output)
-        {
-            var chooseName = new Button { Content = "New file…", Margin = new Avalonia.Thickness(6, 0, 0, 0) };
-            AutomationProperties.SetName(chooseName, $"Choose a new file for {name}");
-            chooseName.Click += async (_, _) => await Pick(newFile: true);
-            buttons.Children.Add(chooseName);
-        }
+        var buttons = new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 6,
+            Children = { browse } };
+        browse.Click += async (_, _) => await Pick();
 
         if (optional)
         {
-            var clear = new Button { Content = "Clear", Margin = new Avalonia.Thickness(6, 0, 0, 0) };
+            var clear = new IconButton { Glyph = "Close", Label = "Clear" };
             AutomationProperties.SetName(clear, $"Clear {name}");
             clear.Click += (_, _) =>
             {
@@ -49,14 +44,17 @@ internal sealed class ConfigurationPathFields(string cliDirectory, Func<string> 
             buttons.Children.Add(clear);
         }
 
-        return new StackPanel { Spacing = 4, Children = { input, buttons, status } };
+        var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 6,
+            Children = { input, buttons } };
+        Grid.SetColumn(buttons, 1);
+        return new StackPanel { Spacing = 4, Children = { row, status } };
 
-        async Task Pick(bool newFile)
+        async Task Pick()
         {
             var storage = TopLevel.GetTopLevel(input)?.StorageProvider;
             if (storage is null)
                 return;
-            if (folder ? !storage.CanPickFolder : newFile ? !storage.CanSave : !storage.CanOpen)
+            if (folder ? !storage.CanPickFolder : output ? !storage.CanSave : !storage.CanOpen)
             {
                 Show("The file or folder picker is unavailable.");
                 return;
@@ -72,7 +70,7 @@ internal sealed class ConfigurationPathFields(string cliDirectory, Func<string> 
 
                 using var start = directory is null ? null : await storage.TryGetFolderFromPathAsync(directory);
                 var title = folder ? "Select settings folder" : "Select settings file";
-                using var selected = await Select(storage, title, start, path, folder, newFile);
+                using var selected = await Select(storage, title, start, path, folder, output);
                 if (selected is null)
                     return;
                 if (selected.TryGetLocalPath() is not { } localPath)
@@ -103,7 +101,7 @@ internal sealed class ConfigurationPathFields(string cliDirectory, Func<string> 
         Path.GetFullPath(Path.Combine(directory, value));
 
     private static async Task<IStorageItem?> Select(IStorageProvider provider, string title,
-        IStorageFolder? start, string current, bool folder, bool newFile)
+        IStorageFolder? start, string current, bool folder, bool output)
     {
         if (folder)
             return (await provider.OpenFolderPickerAsync(new FolderPickerOpenOptions
@@ -111,10 +109,10 @@ internal sealed class ConfigurationPathFields(string cliDirectory, Func<string> 
                 Title = title, SuggestedStartLocation = start
             })).FirstOrDefault();
 
-        if (newFile)
+        if (output)
             return await provider.SaveFilePickerAsync(new FilePickerSaveOptions
             {
-                Title = "Choose output file name", SuggestedStartLocation = start,
+                Title = "Choose output path", SuggestedStartLocation = start,
                 SuggestedFileName = Path.GetFileName(current), ShowOverwritePrompt = false
             });
 

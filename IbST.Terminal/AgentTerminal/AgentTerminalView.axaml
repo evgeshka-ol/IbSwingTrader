@@ -1,21 +1,22 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:ui="using:IbST.Terminal.Presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:terminal="using:Iciclecreek.Terminal"
              x:Class="IbST.Terminal.AgentTerminal.AgentTerminalView">
   <Grid RowDefinitions="Auto,Auto,*" Margin="4,12,4,0" RowSpacing="8">
     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
       <StackPanel Orientation="Horizontal" Spacing="6">
-        <Button x:Name="StartButton" Content="Start Terminal" Click="StartTerminal" />
-        <Button x:Name="StopButton" Content="Stop Terminal" Click="StopTerminal" IsVisible="False" />
+        <ui:IconButton x:Name="StartButton" Glyph="Play" Label="Start Terminal" Click="StartTerminal" />
+        <ui:IconButton x:Name="StopButton" Glyph="Stop" Label="Stop Terminal" Click="StopTerminal" IsVisible="False" />
       </StackPanel>
-      <TextBlock x:Name="StartingFolder" Grid.Column="1" Foreground="#526179" VerticalAlignment="Center"
+      <TextBlock x:Name="StartingFolder" Grid.Column="1" Foreground="#9BA8B8" VerticalAlignment="Center"
                  TextTrimming="CharacterEllipsis" />
     </Grid>
-    <TextBlock x:Name="StatusText" Grid.Row="1" Foreground="#526179" TextWrapping="Wrap" IsVisible="False"
+    <TextBlock x:Name="StatusText" Grid.Row="1" Foreground="#9BA8B8" TextWrapping="Wrap" IsVisible="False"
                AutomationProperties.LiveSetting="Polite" />
     <Border Grid.Row="2" Background="#111B29" CornerRadius="4" ClipToBounds="True">
       <!-- A nonempty Process starts automatically when the control loads. -->
-      <terminal:TerminalControl x:Name="Shell" Process="" Background="#111B29" Foreground="#E2E8F0"
+      <terminal:TerminalControl x:Name="Shell" Process="" Background="#111B29" Foreground="#C5CED9"
                                FontSize="14" BufferSize="3000"
                                AutomationProperties.Name="Interactive WSL terminal"
                                ProcessExited="OnProcessExited" />

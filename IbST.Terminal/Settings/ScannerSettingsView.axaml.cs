@@ -1,7 +1,10 @@
+using IbST.Terminal.Presentation;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using IbST.Terminal.RunHistory;
 
 namespace IbST.Terminal.Settings;
@@ -10,6 +13,7 @@ public sealed partial class ScannerSettingsView : UserControl
 {
     private readonly WorkspaceSettingsStore _settings = new();
     private readonly List<SlotEditor> _slots = [];
+    private readonly DispatcherTimer _configurationSave = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private string? _root;
     private CliConfiguration? _configuration;
     private ConfigurationForm? _configurationForm;
@@ -20,14 +24,22 @@ public sealed partial class ScannerSettingsView : UserControl
     private int _scheduleVersion;
 
     internal event Action? ScheduleChanged;
+    internal event Action<Func<bool>>? SettingSaved;
 
     public ScannerSettingsView()
     {
         InitializeComponent();
+        _configurationSave.Tick += (_, _) => SavePendingConfiguration();
+        ConfigurationFields.AddHandler(InputElement.LostFocusEvent, (_, _) =>
+        {
+            if (_configurationSave.IsEnabled)
+                SavePendingConfiguration();
+        }, RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     internal void UseWorkspace(string? root)
     {
+        SavePendingConfiguration();
         _root = root;
         _configuration = null;
         _executable = null;
@@ -48,6 +60,7 @@ public sealed partial class ScannerSettingsView : UserControl
 
     private async void BrowseExecutable(object? sender, RoutedEventArgs e)
     {
+        SavePendingConfiguration();
         var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (storage?.CanOpen != true)
         {
@@ -79,12 +92,6 @@ public sealed partial class ScannerSettingsView : UserControl
         }
     }
 
-    private void ReloadConfiguration(object? sender, RoutedEventArgs e)
-    {
-        if (_executable is { } path)
-            LoadConfiguration(path, remember: false);
-    }
-
     private void LoadConfiguration(string path, bool remember)
     {
         try
@@ -93,7 +100,14 @@ public sealed partial class ScannerSettingsView : UserControl
             path = Path.GetFullPath(path);
             var configuration = CliConfiguration.Read(path);
             if (remember)
-                _settings.SaveCliExecutable(root, path);
+            {
+                var previous = _settings.ReadWorkspace(root)?.CliExecutable;
+                if (!string.Equals(previous, path, StringComparison.OrdinalIgnoreCase))
+                {
+                    _settings.SaveCliExecutable(root, path);
+                    SettingSaved?.Invoke(() => RestoreExecutable(root, previous));
+                }
+            }
 
             _executable = path;
             ExecutablePath.Text = path;
@@ -113,38 +127,90 @@ public sealed partial class ScannerSettingsView : UserControl
         }
     }
 
-    private void SetConfiguration(CliConfiguration? configuration)
+    private bool RestoreExecutable(string root, string? previous)
     {
-        _configuration = configuration;
-        ConfigurationPath.Text = configuration?.Path;
-        _configurationForm = null;
-        ConfigurationFields.Content = null;
-        SaveConfigurationButton.IsEnabled = false;
-        ReloadConfigurationButton.IsEnabled = configuration is not null;
-        if (configuration is null)
-            return;
-
-        _configurationForm = new ConfigurationForm(configuration.Contents, Path.GetDirectoryName(configuration.Path)!);
-        ConfigurationFields.Content = _configurationForm.View;
-        SaveConfigurationButton.IsEnabled = true;
+        _settings.SaveCliExecutable(root, previous);
+        if (root == _root)
+        {
+            UseWorkspace(root);
+            ScheduleChanged?.Invoke();
+        }
+        return true;
     }
 
-    private void SaveConfiguration(object? sender, RoutedEventArgs e)
+    private void SetConfiguration(CliConfiguration? configuration, bool preserveSections = false)
     {
+        var next = configuration is null ? null :
+            new ConfigurationForm(configuration.Contents, Path.GetDirectoryName(configuration.Path)!);
+        _configurationSave.Stop();
+        var previous = _configurationForm;
+        if (previous is not null)
+            previous.Changed -= QueueConfigurationSave;
+        _configuration = configuration;
+        ConfigurationPath.Text = configuration?.Path;
+        _configurationForm = next;
+        if (_configurationForm is { } form)
+        {
+            if (preserveSections && previous is not null)
+                form.RestoreExpandedSections(previous);
+            form.Changed += QueueConfigurationSave;
+        }
+        ConfigurationFields.Content = _configurationForm?.View;
+    }
+
+    private void QueueConfigurationSave()
+    {
+        _configurationSave.Stop();
+        _configurationSave.Start();
+    }
+
+    internal void CloseSettings()
+    {
+        SavePendingConfiguration();
+        ++_scheduleVersion;
+        SetConfiguration(null);
+    }
+
+    internal bool SavePendingConfiguration()
+    {
+        _configurationSave.Stop();
         if (_configuration is not { } configuration || _configurationForm is not { } form)
-            return;
+            return true;
+
+        var contents = form.Serialize(configuration.Contents);
+        if (contents == configuration.Contents)
+            return true;
 
         try
         {
-            _configuration = configuration.Save(form.Serialize(configuration.Contents));
+            var saved = configuration.Save(contents);
+            _configuration = saved;
             form.MarkSaved();
-            ConfigurationStatus.Text = "CLI settings saved. The next CLI launch will use them.";
+            ConfigurationStatus.Text = "";
+            SettingSaved?.Invoke(() => RestoreConfiguration(saved, configuration.Contents));
             ScheduleChanged?.Invoke();
+            return true;
         }
         catch (Exception ex) when (ScheduleHistory.IsReadError(ex))
         {
             ConfigurationStatus.Text = $"Could not save CLI settings. {ex.Message}";
+            return false;
         }
+    }
+
+    internal void DiscardUnsavedConfiguration()
+    {
+        SetConfiguration(_configuration, preserveSections: true);
+        ConfigurationStatus.Text = "";
+    }
+
+    private bool RestoreConfiguration(CliConfiguration saved, string previousContents)
+    {
+        var restored = saved.Save(previousContents);
+        if (_configuration?.Path == saved.Path)
+            SetConfiguration(restored, preserveSections: true);
+        ScheduleChanged?.Invoke();
+        return true;
     }
 
     private async void ReloadSchedule(object? sender, RoutedEventArgs e) => await LoadSchedule();
@@ -212,7 +278,7 @@ public sealed partial class ScannerSettingsView : UserControl
     {
         var input = new TextBox { Text = text, Width = 70, PlaceholderText = "HH:mm", MaxLength = 5 };
         Avalonia.Automation.AutomationProperties.SetName(input, "Exchange time (HH:mm)");
-        var remove = new Button { Content = "×", Padding = new Thickness(8, 4) };
+        var remove = new IconButton { Glyph = "Close", Label = "Remove slot", Padding = new Thickness(8, 4) };
         Avalonia.Automation.AutomationProperties.SetName(remove, "Remove slot");
         var control = new StackPanel
         {
@@ -249,7 +315,9 @@ public sealed partial class ScannerSettingsView : UserControl
         ScheduleFields.IsEnabled = SaveScheduleButton.IsEnabled = _canEditTask && !_savingSchedule;
         ReloadScheduleButton.IsEnabled = !_savingSchedule;
         AddSlotButton.IsEnabled = _slots.Count < 12;
-        SaveScheduleButton.Content = _slots.Count == 0 && _task?.Enabled == true ? "Disable schedule" : "Apply schedule";
+        var disables = _slots.Count == 0 && _task?.Enabled == true;
+        SaveScheduleButton.Label = disables ? "Disable schedule" : "Apply schedule";
+        SaveScheduleButton.Glyph = disables ? "Stop" : "Save";
     }
 
     private async void SaveSchedule(object? sender, RoutedEventArgs e)

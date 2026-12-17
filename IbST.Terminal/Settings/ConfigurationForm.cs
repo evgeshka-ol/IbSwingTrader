@@ -1,3 +1,4 @@
+using IbST.Terminal.Presentation;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
@@ -8,6 +9,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using IbSwingTrader.Domain.Settings;
 
@@ -47,8 +49,10 @@ internal sealed partial class ConfigurationForm
             effective = new AgentSettings();
         }
         var defaults = (JsonObject?)JsonSerializer.SerializeToNode(effective, DisplayOptions);
-        View = ObjectFields(_document, defaults, typeof(AgentSettings), () => { });
+        View = ObjectFields(_document, defaults, typeof(AgentSettings), () => Changed?.Invoke());
     }
+
+    internal event Action? Changed;
 
     internal Control View { get; }
 
@@ -56,6 +60,30 @@ internal sealed partial class ConfigurationForm
         ? original : _document.ToJsonString(DisplayOptions) + Environment.NewLine;
 
     internal void MarkSaved() => _original = (JsonObject)_document.DeepClone();
+
+    internal void RestoreExpandedSections(ConfigurationForm previous)
+    {
+        var expanded = previous.View.GetLogicalDescendants().OfType<Expander>()
+            .Where(section => section.IsExpanded).Select(SectionPath).ToHashSet(StringComparer.Ordinal);
+        Expand(View);
+
+        void Expand(Control control)
+        {
+            foreach (var section in control.GetLogicalChildren().OfType<Control>())
+            {
+                if (section is Expander expander)
+                {
+                    if (!expanded.Contains(SectionPath(expander)))
+                        continue;
+                    expander.IsExpanded = true;
+                }
+                Expand(section);
+            }
+        }
+
+        static string SectionPath(Expander section) => string.Join("/", section.GetLogicalAncestors()
+            .OfType<Expander>().Reverse().Append(section).Select(item => item.Tag));
+    }
 
     private string CurrentDataRoot()
     {
@@ -86,6 +114,12 @@ internal sealed partial class ConfigurationForm
             var present = data.TryGetPropertyValue(name, out var saved);
             var original = present ? saved : fallback;
             var label = PropertyLabel(defaultName);
+            if (type == typeof(AgentSettings) && defaultName == nameof(AgentSettings.ConfigVersion))
+            {
+                panel.Children.Add(Field(label, ReadOnlyText(original), name));
+                continue;
+            }
+
             if (IsMarketSettings(type) && property?.PropertyType != typeof(bool) &&
                 !IsMarketSettings(property?.PropertyType))
             {
@@ -220,7 +254,7 @@ internal sealed partial class ConfigurationForm
         var rows = new StackPanel { Spacing = 6 };
         var items = new StackPanel { Spacing = 6 };
         var noun = CollectionNoun(name);
-        var add = new Button { Content = $"Add {noun}" };
+        var add = new IconButton { Glyph = "Add", Label = $"Add {noun}" };
         var type = new ComboBox { ItemsSource = ValueTypes, SelectedIndex = 0, MinWidth = 110 };
         AutomationProperties.SetName(type, $"New {noun.ToLowerInvariant()} type");
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -268,9 +302,9 @@ internal sealed partial class ConfigurationForm
                 else
                     editor = Field(label, editor, label);
 
-                var up = ItemButton("↑", $"Move {noun.ToLowerInvariant()} {index + 1} up", index > 0, () => Move(position, position - 1));
-                var down = ItemButton("↓", $"Move {noun.ToLowerInvariant()} {index + 1} down", index < data.Count - 1, () => Move(position, position + 1));
-                var remove = ItemButton("×", $"Remove {noun.ToLowerInvariant()} {index + 1}", true, () =>
+                var up = ItemButton("Up", $"Move {noun.ToLowerInvariant()} {index + 1} up", index > 0, () => Move(position, position - 1));
+                var down = ItemButton("Down", $"Move {noun.ToLowerInvariant()} {index + 1} down", index < data.Count - 1, () => Move(position, position + 1));
+                var remove = ItemButton("Close", $"Remove {noun.ToLowerInvariant()} {index + 1}", true, () =>
                 {
                     data.RemoveAt(position);
                     changed();
@@ -296,7 +330,7 @@ internal sealed partial class ConfigurationForm
         var items = new StackPanel { Spacing = 6 };
         var keyInput = new TextBox { PlaceholderText = "New key", MinWidth = 110 };
         AutomationProperties.SetName(keyInput, "New key");
-        var add = new Button { Content = "Add entry", IsEnabled = false };
+        var add = new IconButton { Glyph = "Add", Label = "Add entry", IsEnabled = false };
         keyInput.TextChanged += (_, _) => add.IsEnabled = CanUse(keyInput.Text);
         add.Click += (_, _) =>
         {
@@ -323,7 +357,7 @@ internal sealed partial class ConfigurationForm
                 var entryKey = key;
                 var name = new TextBox { Text = key, MinWidth = 110 };
                 AutomationProperties.SetName(name, $"Key for {key}");
-                var rename = new Button { Content = "Rename", IsEnabled = false };
+                var rename = new IconButton { Glyph = "Rename", Label = "Rename", IsEnabled = false };
                 name.TextChanged += (_, _) => rename.IsEnabled = CanUse(name.Text);
                 rename.Click += (_, _) =>
                 {
@@ -341,7 +375,7 @@ internal sealed partial class ConfigurationForm
                     data[entryKey] = updated;
                     changed();
                 });
-                var remove = ItemButton("×", $"Remove {key}", true, () =>
+                var remove = ItemButton("Close", $"Remove {key}", true, () =>
                 {
                     data.Remove(entryKey);
                     changed();
@@ -563,6 +597,7 @@ internal sealed partial class ConfigurationForm
         var section = new Expander
         {
             Header = new TextBlock { Text = label, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
+            Tag = key,
             Content = content,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch
@@ -609,7 +644,7 @@ internal sealed partial class ConfigurationForm
 
     private static Button ItemButton(string icon, string label, bool enabled, Action action)
     {
-        var button = new Button { Content = icon, IsEnabled = enabled, Padding = new Thickness(8, 4) };
+        var button = new IconButton { Glyph = icon, Label = label, IsEnabled = enabled, Padding = new Thickness(8, 4) };
         AutomationProperties.SetName(button, label);
         ToolTip.SetTip(button, label);
         button.Click += (_, _) => action();

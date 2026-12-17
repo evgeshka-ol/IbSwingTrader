@@ -53,7 +53,9 @@ internal sealed record ChartData(string Ticker, string ScanTime, string Report, 
 
     public int Start(ChartSeries series) => series.FromCache ? CacheOffset : _reportStarts[series.Values.Length];
 
-    public string Observation(int index, bool compact = false)
+    internal int FirstTimedObservation => CacheOffset;
+
+    public string? AxisLabel(int index, bool compact = false)
     {
         if (index >= CacheOffset && index < Count)
         {
@@ -65,13 +67,16 @@ internal sealed record ChartData(string Ticker, string ScanTime, string Report, 
         foreach (var (length, start) in _reportStarts)
         {
             if (index >= start && index - start < length)
-                return compact ? $"#{index - start + 1}" : $"Observation {index - start + 1} of {length}";
+                return compact ? null : $"Observation {index - start + 1} of {length} · Time unavailable";
         }
-        return string.Empty;
+        return null;
     }
 }
 
-internal sealed record ChartRequest(string DataFolder, ReportKind Kind, bool Archive, ReportRecord Row)
+internal sealed record ChartSource(ReportKind Kind, bool Archive, string[] Columns, string[] Values);
+
+internal sealed record ChartRequest(string DataFolder, ReportKind Kind, bool Archive, ReportRecord Row,
+    bool FindOriginalRow = false)
 {
     public string Report => (Kind == ReportKind.Evaluation ? "Evaluation Dataset" : Kind.ToString()) +
         (Archive ? " archive" : "");
@@ -89,6 +94,33 @@ internal static class ChartDataReader
         (ChartMetric.Histogram, "MacdHistogram")
     ];
 
+    public static ChartSource CaptureSource(ChartRequest request)
+    {
+        string[] columns =
+        [
+            "Ticker", "ScanTime", "ScanTimeZone", "PresetScanCode", "BollingerModel", ..PlanFields,
+            ..Fields.Select(field => $"RecentH4{field.Column}Series"),
+            ..Fields.Select(field => $"RecentDaily{field.Column}Series")
+        ];
+        return new ChartSource(request.Kind, request.Archive, columns,
+            columns.Select(column => request.Row[column]).ToArray());
+    }
+
+    public static ChartRequest RestoreRequest(string root, SavedChart chart)
+    {
+        if (chart.Source is { Columns.Length: > 0, Values: { } values } source &&
+            source.Columns.Length == values.Length && Enum.IsDefined(source.Kind))
+            return new ChartRequest(root, source.Kind, source.Archive, new ReportRecord(source.Columns, values));
+
+        var data = chart.Data;
+        var kind = data.Report.StartsWith("Evaluation Dataset", StringComparison.Ordinal) ? ReportKind.Evaluation :
+            data.Report.StartsWith("Watchlist", StringComparison.Ordinal) ? ReportKind.Watchlist : ReportKind.Scan;
+        var scanTime = data.ScanTime.EndsWith(" ET", StringComparison.Ordinal) ? data.ScanTime[..^3] : data.ScanTime;
+        var row = new ReportRecord(["Ticker", "ScanTime"], [data.Ticker, scanTime]);
+        return new ChartRequest(root, kind, data.Report.EndsWith(" archive", StringComparison.Ordinal), row,
+            FindOriginalRow: true);
+    }
+
     public static ChartData Read(ChartRequest request, ChartFrame frame, CancellationToken cancellation)
     {
         var row = request.Row;
@@ -98,6 +130,23 @@ internal static class ChartDataReader
         var label = row["ScanTime"];
         if (decision is { } time)
             label = time.ToString("yyyy-MM-dd HH:mm:ss 'ET'", CultureInfo.InvariantCulture);
+
+        if (request.FindOriginalRow && decision is { } originalTime)
+        {
+            try
+            {
+                if (FindReportRow(request.DataFolder, request.Kind, request.Archive, ticker,
+                    candidate => DecisionTime(candidate) == originalTime, cancellation) is { } original)
+                {
+                    row = original.Row;
+                    request = request with { Row = row, Archive = original.Archive };
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or MalformedLineException)
+            {
+                notes.Add($"Could not read the original report. {ex.Message}");
+            }
+        }
 
         var series = new Dictionary<ChartMetric, ChartSeries>();
         Collect(row, request.Report, frame, series);
@@ -185,22 +234,32 @@ internal static class ChartDataReader
     private static (ReportRecord Row, string Source)? FindScan(ChartRequest request, DateTime decision,
         CancellationToken cancellation)
     {
-        var definition = ReportDefinition.For(ReportKind.Scan);
         var preset = request.Row["PresetScanCode"];
-        var ticker = request.Row["Ticker"];
-        foreach (var relativePath in new[] { definition.RelativePath, definition.ArchivePath! })
+        var match = FindReportRow(request.DataFolder, ReportKind.Scan, false, request.Row["Ticker"],
+            row => DecisionTime(row) == decision && (preset.Length == 0 ||
+                preset.Equals(row["PresetScanCode"], StringComparison.OrdinalIgnoreCase)) &&
+                PlanFields.All(field => MatchesPlanValue(request.Row[field], row[field])), cancellation);
+        return match is { } scan ? (scan.Row, scan.Archive ? "Matching scan archive" : "Matching scan") : null;
+    }
+
+    private static (ReportRecord Row, bool Archive)? FindReportRow(string root, ReportKind kind, bool archiveFirst,
+        string ticker, Func<ReportRecord, bool> matches, CancellationToken cancellation)
+    {
+        var definition = ReportDefinition.For(kind);
+        string?[] paths = archiveFirst ? [definition.ArchivePath, definition.RelativePath] :
+            [definition.RelativePath, definition.ArchivePath];
+        foreach (var relativePath in paths)
         {
-            var path = Path.Combine(request.DataFolder, relativePath);
+            if (relativePath is null)
+                continue;
+            var path = Path.Combine(root, relativePath);
             if (!File.Exists(path))
                 continue;
-            var first = CsvReportReader.FindTicker(path, definition, ticker, cancellation)
-                .Where(row => DecisionTime(row) == decision && (preset.Length == 0 ||
-                    preset.Equals(row["PresetScanCode"], StringComparison.OrdinalIgnoreCase)) &&
-                    PlanFields.All(field => MatchesPlanValue(request.Row[field], row[field])))
-                .Take(2).ToArray();
-            if (first.Length == 1)
-                return (first[0], relativePath == definition.RelativePath ? "Matching scan" : "Matching scan archive");
-            if (first.Length > 1)
+            var candidates = CsvReportReader.FindTicker(path, definition, ticker, cancellation)
+                .Where(matches).Take(2).ToArray();
+            if (candidates.Length == 1)
+                return (candidates[0], relativePath == definition.ArchivePath);
+            if (candidates.Length > 1)
                 return null;
         }
         return null;

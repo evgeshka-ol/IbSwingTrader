@@ -11,7 +11,7 @@ public sealed partial class AgentTerminalView : UserControl
 {
     private const string StartingStatus = "Starting the default WSL shell…";
 
-    private string? _dataFolder;
+    private string? _projectFolder;
     private string? _sessionFolder;
     private bool _starting;
     private bool _stopping;
@@ -23,19 +23,19 @@ public sealed partial class AgentTerminalView : UserControl
         UpdateControls();
     }
 
-    internal void Activate(string? dataFolder)
+    internal void Activate(string? projectFolder)
     {
-        UseWorkspace(dataFolder);
+        UseProjectFolder(projectFolder);
         if (Shell.IsLive)
             FocusShell();
     }
 
-    internal void UseWorkspace(string? dataFolder)
+    internal void UseProjectFolder(string? projectFolder)
     {
-        if (string.Equals(dataFolder, _dataFolder, StringComparison.OrdinalIgnoreCase))
+        if (string.Equals(projectFolder, _projectFolder, StringComparison.OrdinalIgnoreCase))
             return;
 
-        _dataFolder = dataFolder;
+        _projectFolder = projectFolder;
         if (!_starting && !Shell.IsLive)
         {
             _sessionFolder = null;
@@ -60,9 +60,9 @@ public sealed partial class AgentTerminalView : UserControl
             Status("The WSL terminal requires Windows.");
             return;
         }
-        if (_dataFolder is not { } folder || !Directory.Exists(folder))
+        if (_projectFolder is not { } folder || !Directory.Exists(folder))
         {
-            Status("The data folder is unavailable. Choose an existing folder in Settings.");
+            Status("The project folder is unavailable. Choose an existing Agent project folder in Settings.");
             return;
         }
 
@@ -153,8 +153,8 @@ public sealed partial class AgentTerminalView : UserControl
         StartButton.IsEnabled = !_starting && !_stopping && !Shell.IsLive;
         StopButton.IsVisible = Shell.IsLive;
         StopButton.IsEnabled = !_stopping;
-        var folder = _starting || Shell.IsLive ? _sessionFolder : _dataFolder;
-        StartingFolder.Text = folder ?? "Choose a data folder in Settings.";
+        var folder = _starting || Shell.IsLive ? _sessionFolder : _projectFolder;
+        StartingFolder.Text = folder ?? "Choose an Agent project folder in Settings.";
         ToolTip.SetTip(StartingFolder, folder);
     }
 

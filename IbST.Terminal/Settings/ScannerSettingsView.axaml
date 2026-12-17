@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:ui="using:IbST.Terminal.Presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="IbST.Terminal.Settings.ScannerSettingsView">
   <StackPanel Spacing="8">
@@ -7,28 +8,24 @@
     <Label Content="CLI executable" Target="{Binding #ExecutablePath}" Padding="0" />
     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
       <TextBox x:Name="ExecutablePath" IsReadOnly="True" AutomationProperties.Name="CLI executable" />
-      <Button Grid.Column="1" Content="Browse…" Click="BrowseExecutable" />
+      <ui:IconButton Grid.Column="1" Glyph="Folder" Label="Browse…" Click="BrowseExecutable" />
     </Grid>
-    <TextBlock x:Name="ConfigurationPath" Foreground="#526179" TextWrapping="Wrap" />
-    <StackPanel Orientation="Horizontal" Spacing="8">
-      <Button x:Name="SaveConfigurationButton" Content="Save CLI settings" Click="SaveConfiguration" IsEnabled="False" />
-      <Button x:Name="ReloadConfigurationButton" Content="Reload file" Click="ReloadConfiguration" IsEnabled="False" />
-    </StackPanel>
-    <TextBlock x:Name="ConfigurationStatus" Foreground="#526179" TextWrapping="Wrap"
+    <TextBlock x:Name="ConfigurationPath" Foreground="#9BA8B8" TextWrapping="Wrap" />
+    <TextBlock x:Name="ConfigurationStatus" Foreground="#9BA8B8" TextWrapping="Wrap"
                AutomationProperties.LiveSetting="Polite" />
     <ContentControl x:Name="ConfigurationFields" HorizontalContentAlignment="Stretch" />
 
     <Separator Margin="0,10,0,6" />
     <TextBlock Text="Scanner schedule" FontSize="18" FontWeight="SemiBold" />
-    <TextBlock Text="Exchange time · America/New_York" Foreground="#526179" />
-    <TextBlock x:Name="ActiveSchedule" Foreground="#526179" TextWrapping="Wrap" />
+    <TextBlock Text="Exchange time · America/New_York" Foreground="#9BA8B8" />
+    <TextBlock x:Name="ActiveSchedule" Foreground="#9BA8B8" TextWrapping="Wrap" />
     <StackPanel x:Name="ScheduleFields" Spacing="8" IsEnabled="False">
       <ItemsControl x:Name="SlotRows">
         <ItemsControl.ItemsPanel>
           <ItemsPanelTemplate><WrapPanel Orientation="Horizontal" /></ItemsPanelTemplate>
         </ItemsControl.ItemsPanel>
       </ItemsControl>
-      <Button x:Name="AddSlotButton" Content="Add slot" Click="AddSlot" />
+      <ui:IconButton x:Name="AddSlotButton" Glyph="Add" Label="Add slot" Click="AddSlot" />
       <CheckBox x:Name="EvaluateAfterScan" Content="Evaluate after a successful morning scan" />
       <StackPanel Orientation="Horizontal" Spacing="8">
         <Label Content="Morning start" Target="{Binding #MorningStart}" VerticalAlignment="Center" />
@@ -38,10 +35,10 @@
       </StackPanel>
     </StackPanel>
     <StackPanel Orientation="Horizontal" Spacing="8">
-      <Button x:Name="SaveScheduleButton" Content="Apply schedule" Click="SaveSchedule" IsEnabled="False" />
-      <Button x:Name="ReloadScheduleButton" Content="Reload schedule" Click="ReloadSchedule" />
+      <ui:IconButton x:Name="SaveScheduleButton" Glyph="Save" Label="Apply schedule" Click="SaveSchedule" IsEnabled="False" />
+      <ui:IconButton x:Name="ReloadScheduleButton" Glyph="Reset" Label="Reload schedule" Click="ReloadSchedule" />
     </StackPanel>
-    <TextBlock x:Name="ScheduleStatus" Foreground="#526179" TextWrapping="Wrap"
+    <TextBlock x:Name="ScheduleStatus" Foreground="#9BA8B8" TextWrapping="Wrap"
                AutomationProperties.LiveSetting="Polite" />
   </StackPanel>
 </UserControl>

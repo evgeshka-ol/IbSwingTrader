@@ -1,0 +1,7 @@
+The settings-gear icon is from Microsoft Codicons by Microsoft Corporation and contributors.
+https://github.com/microsoft/vscode-codicons/blob/main/src/icons/settings-gear.svg
+
+Licensed under Creative Commons Attribution 4.0 International.
+https://creativecommons.org/licenses/by/4.0/
+
+The SVG path is rendered as a tinted Avalonia geometry.
