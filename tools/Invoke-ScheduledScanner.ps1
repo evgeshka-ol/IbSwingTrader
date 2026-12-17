@@ -24,6 +24,10 @@ function ConvertTo-ScannerExchangeTime {
     return [TimeZoneInfo]::ConvertTimeFromUtc([datetime]::SpecifyKind($UtcNow, [DateTimeKind]::Utc), (Get-ScannerExchangeZone))
 }
 
+function ConvertTo-ScannerExchangeStamp([datetimeoffset] $Instant) {
+    return [TimeZoneInfo]::ConvertTime($Instant, (Get-ScannerExchangeZone))
+}
+
 function Get-ScannerScheduleDecision {
     param([datetime] $UtcNow, [string[]] $AtExchange,
         [string] $MorningStartExchange = '04:00', [string] $MorningEndExchange = '12:00',
@@ -50,7 +54,8 @@ function Get-ScannerScheduleDecision {
 $scanLock = $null
 $runLog = if ($ManualCommand) { $ManualJournalPath } else { $null }
 function Write-RunStatus([string] $Message) {
-    $line = '{0} [Wrapper] {1}{2}' -f [datetimeoffset]::UtcNow.ToString('O'), $Message, [Environment]::NewLine
+    $time = ConvertTo-ScannerExchangeStamp ([datetimeoffset]::UtcNow)
+    $line = '{0} [Wrapper] {1}{2}' -f $time.ToString('O'), $Message, [Environment]::NewLine
     [IO.File]::AppendAllText($runLog, $line)
 }
 
@@ -102,9 +107,11 @@ try {
     [IO.Directory]::CreateDirectory($resolvedLogs) | Out-Null
     if (-not $ManualCommand) {
         $chainId = [guid]::NewGuid().ToString('N')
-        $runPrefix = Join-Path $resolvedLogs ('run-{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), $chainId)
+        $exchangeStamp = ConvertTo-ScannerExchangeStamp ([datetimeoffset]$invokedAtUtc)
+        $exchangeName = $exchangeStamp.ToString('yyyyMMdd-HHmmss', [Globalization.CultureInfo]::InvariantCulture)
+        $runPrefix = Join-Path $resolvedLogs ('run-{0}-{1}' -f $exchangeName, $chainId)
         $runLog = "$runPrefix.scan.log"
-        Write-RunStatus "Event=Attempt; Command=get-candidates; Source=Scheduled; RunId=$chainId-scan; Slot=$($decision.SlotKey); ExchangeTime=$($decision.ExchangeNow.ToString('O')); TimeZone=America/New_York; WindowsTimeZone=$([TimeZoneInfo]::Local.Id); Executable=$ExePath; EvaluateAfterScan=$evaluateAfterScan; MorningWindow=$MorningStartExchange-$MorningEndExchange"
+        Write-RunStatus "Event=Attempt; Command=get-candidates; Source=Scheduled; RunId=$chainId-scan; Slot=$($decision.SlotKey); ExchangeTime=$($exchangeStamp.ToString('O')); TimeZone=America/New_York; WindowsTimeZone=$([TimeZoneInfo]::Local.Id); Executable=$ExePath; EvaluateAfterScan=$evaluateAfterScan; MorningWindow=$MorningStartExchange-$MorningEndExchange"
     }
 
     $scannerExe = (Resolve-Path -LiteralPath $ExePath).ProviderPath

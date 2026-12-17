@@ -62,7 +62,7 @@ internal sealed record ManualRun(string Command, string Journal, DateTimeOffset 
         Directory.CreateDirectory(logs);
         var id = Guid.NewGuid().ToString("N");
         var journal = Path.Combine(logs, $"run-manual-{id}.log");
-        var attempt = new ManualRun(command, journal, DateTimeOffset.UtcNow);
+        var attempt = new ManualRun(command, journal, JournalText.ToExchange(DateTimeOffset.UtcNow));
         using var stream = File.Open(journal, FileMode.CreateNew);
         using var writer = new StreamWriter(stream);
         writer.WriteLine($"{attempt.Attempted:O} [Wrapper] Event=Attempt; Command={command}; Source=Manual; RunId={id}");
@@ -115,6 +115,6 @@ internal sealed record ManualRun(string Command, string Journal, DateTimeOffset 
     private void RecordFailure(string reason, int exitCode = 1)
     {
         var singleLine = reason.ReplaceLineEndings(" ");
-        File.AppendAllText(Journal, $"{DateTimeOffset.UtcNow:O} [Wrapper] Event=WrapperFailed; Status=Failed; ExitCode={exitCode}; Reason={singleLine}{Environment.NewLine}");
+        File.AppendAllText(Journal, $"{JournalText.ToExchange(DateTimeOffset.UtcNow):O} [Wrapper] Event=WrapperFailed; Status=Failed; ExitCode={exitCode}; Reason={singleLine}{Environment.NewLine}");
     }
 }

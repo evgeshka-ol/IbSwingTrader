@@ -1,4 +1,6 @@
-﻿var command = args.FirstOrDefault();
+﻿using IbSwingTrader.Common.Time;
+
+var command = args.FirstOrDefault();
 var journal = new RunJournal();
 var startedAt = DateTimeOffset.UtcNow;
 var tracksRun = command is "get-candidates" or "evaluate-candidates";
@@ -143,7 +145,7 @@ finally
 }
 
 void RecordStart() =>
-    journal.Write("CLI", $"Event=Started; StartedAt={startedAt:O}; ProcessId={Environment.ProcessId}");
+    journal.Write("CLI", $"Event=Started; StartedAt={MarketTime.ToExchange(startedAt):O}; ProcessId={Environment.ProcessId}");
 
 void OpenManualJournal(string directory)
 {
@@ -168,7 +170,7 @@ void RecordFailure(string message)
         else
         {
             var fallbackPath = Path.Combine(AppContext.BaseDirectory, "startup-fatal.log");
-            File.AppendAllText(fallbackPath, $"{DateTime.UtcNow:O} {message}{Environment.NewLine}");
+            File.AppendAllText(fallbackPath, $"{MarketTime.ToExchange(DateTimeOffset.UtcNow):O} {message}{Environment.NewLine}");
         }
     }
     catch (Exception ex)

@@ -1,4 +1,5 @@
-﻿using System.Text;
+﻿using System.Globalization;
+using System.Text;
 using IbSwingTrader.Common.Time;
 
 namespace IbSwingTrader.Infrastructure.Logging
@@ -26,9 +27,8 @@ namespace IbSwingTrader.Infrastructure.Logging
                 var logsFolder = pathService.GetLogsFolder();
                 Directory.CreateDirectory(logsFolder);
 
-                _logFilePath = Path.Combine(
-                    logsFolder,
-                    $"log-{MarketTime.Now():yyyyMMdd_HHmm}.log");
+                var timestamp = MarketTime.Now().ToString("yyyyMMdd_HHmm", CultureInfo.InvariantCulture);
+                _logFilePath = Path.Combine(logsFolder, $"log-{timestamp}.log");
             }
             else
             {
@@ -81,8 +81,8 @@ namespace IbSwingTrader.Infrastructure.Logging
             string message,
             ConsoleColor? color)
         {
-            var consoleLine = BuildConsoleLine(levelName, message);
-            var fileLine = BuildFileLine(consoleLine);
+            var time = MarketTime.ToExchange(DateTimeOffset.UtcNow);
+            var consoleLine = BuildConsoleLine(time, levelName, message);
 
             if (ShouldWriteToConsole(level))
                 _console.WriteLine(consoleLine, GetConsoleColor(color));
@@ -93,7 +93,7 @@ namespace IbSwingTrader.Infrastructure.Logging
                     _journal.Write(levelName, message);
             }
             else if (ShouldWriteToFile(level))
-                AppendRawLine(fileLine);
+                AppendRawLine($"{time:O} {consoleLine}");
         }
 
         private void WriteBlock(
@@ -103,8 +103,8 @@ namespace IbSwingTrader.Infrastructure.Logging
             string block,
             ConsoleColor? color)
         {
-            var header = BuildConsoleLine(levelName, title);
-            var fileHeader = BuildFileLine(header);
+            var time = MarketTime.ToExchange(DateTimeOffset.UtcNow);
+            var header = BuildConsoleLine(time, levelName, title);
 
             if (ShouldWriteToConsole(level))
             {
@@ -123,7 +123,7 @@ namespace IbSwingTrader.Infrastructure.Logging
             }
             else if (ShouldWriteToFile(level))
             {
-                AppendRawLine(fileHeader);
+                AppendRawLine($"{time:O} {header}");
 
                 if (!string.IsNullOrEmpty(block))
                     AppendRawLine(block);
@@ -151,16 +151,8 @@ namespace IbSwingTrader.Infrastructure.Logging
             return color;
         }
 
-        private static string BuildConsoleLine(string level, string message)
-        {
-            var time = MarketTime.Now().ToString("HH:mm:ss");
-            return $"{time} [{level}] | {message}";
-        }
-
-        private static string BuildFileLine(string consoleLine)
-        {
-            return $"{MarketTime.Now():yyyy-MM-ddTHH:mm:ss.fffffff} {consoleLine}";
-        }
+        private static string BuildConsoleLine(DateTimeOffset time, string level, string message) =>
+            $"{time.ToString("HH:mm:ss", CultureInfo.InvariantCulture)} [{level}] | {message}";
 
         private void AppendRawLine(string line)
         {

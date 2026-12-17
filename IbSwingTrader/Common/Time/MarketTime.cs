@@ -20,6 +20,11 @@ namespace IbSwingTrader.Common.Time
             return TimeZoneInfo.ConvertTimeFromUtc(utc, GetTimeZone(timeZoneId));
         }
 
+        public static DateTimeOffset ToExchange(DateTimeOffset instant)
+        {
+            return TimeZoneInfo.ConvertTime(instant, GetTimeZone());
+        }
+
         public static DateTime ToUtc(DateTime marketTime, string? timeZoneId = null)
         {
             if (marketTime.Kind == DateTimeKind.Utc)

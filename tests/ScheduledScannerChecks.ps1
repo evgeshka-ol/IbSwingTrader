@@ -11,7 +11,7 @@ foreach ($script in @($register, $runner)) {
     # Import only pure production function definitions; no registration or runner body.
     $functions = $ast.FindAll({ param($node)
         $node -is [Management.Automation.Language.FunctionDefinitionAst] -and
-        $node.Name -in @('Get-ScannerExchangeZone','ConvertTo-ScannerExchangeTime','Get-ScannerUtcTriggerTimes','Get-ScannerScheduleDecision')
+        $node.Name -in @('Get-ScannerExchangeZone','ConvertTo-ScannerExchangeTime','ConvertTo-ScannerExchangeStamp','Get-ScannerUtcTriggerTimes','Get-ScannerScheduleDecision')
     }, $true)
     foreach ($definition in $functions) { . ([scriptblock]::Create($definition.Extent.Text)) }
 }
@@ -43,6 +43,29 @@ foreach ($id in @('FLE Standard Time','Pacific Standard Time','UTC')) {
     $roundTrip = [TimeZoneInfo]::ConvertTimeToUtc($localView,[TimeZoneInfo]::FindSystemTimeZoneById($id))
     if ((Get-ScannerScheduleDecision -UtcNow $roundTrip -AtExchange @('04:15')).SlotKey -ne '20261104-0415') { throw "Host-zone drift: $id" }
 }
+foreach ($case in @(
+    @{ Utc='2026-01-21 01:15'; Exchange='2026-01-20 20:15 -05:00' },
+    @{ Utc='2026-07-21 00:15'; Exchange='2026-07-20 20:15 -04:00' },
+    @{ Utc='2026-11-01 05:30'; Exchange='2026-11-01 01:30 -04:00' },
+    @{ Utc='2026-11-01 06:30'; Exchange='2026-11-01 01:30 -05:00' }
+)) {
+    $time = ConvertTo-ScannerExchangeStamp ([datetimeoffset](Utc $case.Utc))
+    if ($time.ToString('yyyy-MM-dd HH:mm zzz') -ne $case.Exchange) {
+        throw "Unexpected exchange stamp for $($case.Utc): $time"
+    }
+}
+
+function Assert-WrapperStamps([string] $Journal) {
+    $wrapperRows = @(Get-Content -LiteralPath $Journal | Where-Object { $_ -match '^[^ ]+ \[Wrapper\] ' })
+    if ($wrapperRows.Count -eq 0) { throw "No wrapper event in $Journal" }
+    foreach ($row in $wrapperRows) {
+        if ($row -notmatch '^(?<Time>[^ ]+-(04|05):00) ') { throw "Missing exchange offset: $row" }
+        $stamp = [datetimeoffset]::Parse($Matches.Time, [Globalization.CultureInfo]::InvariantCulture)
+        $expected = ConvertTo-ScannerExchangeStamp $stamp
+        if (-not $stamp.EqualsExact($expected)) { throw "Wrapper event is not in exchange time: $row" }
+    }
+}
+
 $directory = Join-Path ([IO.Path]::GetTempPath()) ('scheduled-scanner-checks-' + [guid]::NewGuid().ToString('N'))
 [IO.Directory]::CreateDirectory($directory) | Out-Null
 try {
@@ -79,7 +102,7 @@ function Start-Process {
     $journal = $env:IBSWINGTRADER_RUN_JOURNAL
     if (-not (Test-Path -LiteralPath $journal -PathType Leaf)) { throw 'Missing journal before command start.' }
     Add-Content -LiteralPath $journal -Value @(
-        '2026-11-04T09:15:00.0000000+00:00 [CLI] Event=Started; ProcessId=1234',
+        '2026-11-04T04:15:00.0000000-05:00 [CLI] Event=Started; ProcessId=1234',
         '2026-11-04T09:15:00.0000000+00:00 [Console] Mock output'
     )
     if ($ArgumentList -eq 'get-candidates') {
@@ -94,7 +117,7 @@ $exe = Join-Path $Root 'mock-scanner.exe'
 $arguments = @{ ExePath = $exe; LogDirectory = $logs; SkipMorningEvaluation = [bool]$DisableEvaluation }
 if ($ManualCommand) {
     $journal = Join-Path $Root 'run-manual.log'
-    [IO.File]::WriteAllText($journal, "2026-11-04T09:15:00.0000000+00:00 [Wrapper] Event=Attempt; Command=$ManualCommand; Source=Manual; RunId=mock-manual`r`n")
+    [IO.File]::WriteAllText($journal, "2026-11-04T04:15:00.0000000-05:00 [Wrapper] Event=Attempt; Command=$ManualCommand; Source=Manual; RunId=mock-manual`r`n")
     $arguments.ManualCommand = $ManualCommand
     $arguments.ManualJournalPath = $journal
 }
@@ -133,6 +156,14 @@ try {
         $journals = @(Get-ChildItem -LiteralPath (Join-Path $root 'logs') -File -Filter '*.log' -ErrorAction SilentlyContinue)
         $commands = @($case.Calls.Split(',') | Where-Object { $_ })
         if ($journals.Count -ne $commands.Count) { throw "$($case.Name): expected one journal per command." }
+        foreach ($journalFile in $journals) {
+            Assert-WrapperStamps $journalFile.FullName
+            $exchange = ConvertTo-ScannerExchangeStamp ([datetimeoffset](Utc $case.At))
+            $prefix = 'run-' + $exchange.ToString('yyyyMMdd-HHmmss') + '-'
+            if (-not $journalFile.Name.StartsWith($prefix)) {
+                throw "$($case.Name): scheduled journal filename does not use exchange time."
+            }
+        }
         foreach ($command in $commands) {
             $matching = @($journals | Where-Object {
                 (Get-Content -LiteralPath $_.FullName -TotalCount 1) -like "*Command=$command; Source=Scheduled;*"
@@ -167,7 +198,10 @@ try {
         if ($case.Busy) { $invoke += '-HoldLock' }
         & $powershellExe @invoke
         if ($LASTEXITCODE -ne $case.Expected) { throw "$($case.Name): unexpected exit code $LASTEXITCODE." }
-        $journal = Get-Content -LiteralPath (Join-Path $root 'run-manual.log') -Raw
+        $manualPath = Join-Path $root 'run-manual.log'
+        # The attempt is created by the caller. The wrapper owns subsequent events.
+        $journal = Get-Content -LiteralPath $manualPath -Raw
+        Assert-WrapperStamps $manualPath
         $callsFile = Join-Path $root 'calls.txt'
         if ($case.Busy) {
             if ((Test-Path -LiteralPath $callsFile) -or $journal -notmatch 'Event=Skipped; Reason=Another scanner run holds the shared lock') {
@@ -230,7 +264,7 @@ try {
         & $register -TaskName $name -DisableSchedule | Out-Null
         if ($global:ibstMockDisabled -ne ('\' + $name)) { throw 'Removing all slots must disable only the requested task.' }
     }
-    Write-Host 'Passed exchange-time/DST decisions, UTC trigger candidates, host-zone independence, 8 mocked runner scenarios, manual commands, shared-lock exclusion, slot deduplication, mocked registration/disable, and PowerShell syntax checks.'
+    Write-Host 'Passed exchange-time/DST decisions and journal stamps, UTC trigger candidates, host-zone independence, 8 mocked runner scenarios, manual commands, shared-lock exclusion, slot deduplication, mocked registration/disable, and PowerShell syntax checks.'
 } finally {
     Remove-Item -LiteralPath $directory -Recurse -Force
 }

@@ -63,7 +63,9 @@ actual scanner start. Fixed ET slots do not automatically move on early-close da
 
 The terminal's manual scan and evaluation use the same wrapper lock as the
 scheduled chain. Manual runs execute one command, write their own journal, and
-do not claim a scheduled slot.
+do not claim a scheduled slot. New CLI and wrapper journal timestamps use exchange
+wall time with an explicit UTC offset. New scheduled journal filenames also
+use the exchange date and time.
 
 The UTC trigger mechanism uses explicit StartBoundary timezone information:
 [Microsoft Trigger.StartBoundary](https://learn.microsoft.com/en-us/windows/win32/taskschd/trigger-startboundary).
