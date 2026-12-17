@@ -11,10 +11,6 @@
       <ui:IconButton Grid.Column="1" Glyph="Folder" Label="Browse…" Click="BrowseExecutable" />
     </Grid>
     <TextBlock x:Name="ConfigurationPath" Foreground="#9BA8B8" TextWrapping="Wrap" />
-    <StackPanel Orientation="Horizontal" Spacing="8">
-      <ui:IconButton x:Name="SaveConfigurationButton" Glyph="Save" Label="Save CLI settings" Click="SaveConfiguration" IsEnabled="False" />
-      <ui:IconButton x:Name="ReloadConfigurationButton" Glyph="Reset" Label="Reload file" Click="ReloadConfiguration" IsEnabled="False" />
-    </StackPanel>
     <TextBlock x:Name="ConfigurationStatus" Foreground="#9BA8B8" TextWrapping="Wrap"
                AutomationProperties.LiveSetting="Polite" />
     <ContentControl x:Name="ConfigurationFields" HorizontalContentAlignment="Stretch" />

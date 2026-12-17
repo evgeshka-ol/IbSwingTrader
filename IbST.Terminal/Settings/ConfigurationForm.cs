@@ -9,6 +9,7 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using IbSwingTrader.Domain.Settings;
 
@@ -48,8 +49,10 @@ internal sealed partial class ConfigurationForm
             effective = new AgentSettings();
         }
         var defaults = (JsonObject?)JsonSerializer.SerializeToNode(effective, DisplayOptions);
-        View = ObjectFields(_document, defaults, typeof(AgentSettings), () => { });
+        View = ObjectFields(_document, defaults, typeof(AgentSettings), () => Changed?.Invoke());
     }
+
+    internal event Action? Changed;
 
     internal Control View { get; }
 
@@ -57,6 +60,30 @@ internal sealed partial class ConfigurationForm
         ? original : _document.ToJsonString(DisplayOptions) + Environment.NewLine;
 
     internal void MarkSaved() => _original = (JsonObject)_document.DeepClone();
+
+    internal void RestoreExpandedSections(ConfigurationForm previous)
+    {
+        var expanded = previous.View.GetLogicalDescendants().OfType<Expander>()
+            .Where(section => section.IsExpanded).Select(SectionPath).ToHashSet(StringComparer.Ordinal);
+        Expand(View);
+
+        void Expand(Control control)
+        {
+            foreach (var section in control.GetLogicalChildren().OfType<Control>())
+            {
+                if (section is Expander expander)
+                {
+                    if (!expanded.Contains(SectionPath(expander)))
+                        continue;
+                    expander.IsExpanded = true;
+                }
+                Expand(section);
+            }
+        }
+
+        static string SectionPath(Expander section) => string.Join("/", section.GetLogicalAncestors()
+            .OfType<Expander>().Reverse().Append(section).Select(item => item.Tag));
+    }
 
     private string CurrentDataRoot()
     {
@@ -87,6 +114,12 @@ internal sealed partial class ConfigurationForm
             var present = data.TryGetPropertyValue(name, out var saved);
             var original = present ? saved : fallback;
             var label = PropertyLabel(defaultName);
+            if (type == typeof(AgentSettings) && defaultName == nameof(AgentSettings.ConfigVersion))
+            {
+                panel.Children.Add(Field(label, ReadOnlyText(original), name));
+                continue;
+            }
+
             if (IsMarketSettings(type) && property?.PropertyType != typeof(bool) &&
                 !IsMarketSettings(property?.PropertyType))
             {
@@ -564,6 +597,7 @@ internal sealed partial class ConfigurationForm
         var section = new Expander
         {
             Header = new TextBlock { Text = label, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
+            Tag = key,
             Content = content,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch

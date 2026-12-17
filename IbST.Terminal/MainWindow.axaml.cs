@@ -1,7 +1,6 @@
 using Avalonia.Input;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using Avalonia.Platform.Storage;
 using IbST.Terminal.Charts;
 using IbST.Terminal.Reports;
 using System.Security;
@@ -24,8 +23,11 @@ public sealed partial class MainWindow : Window
         AddHandler(KeyDownEvent, SwitchWorkspaceTab, RoutingStrategies.Tunnel, handledEventsToo: true);
         WorkspaceTabs.Items.Remove(SettingsTab);
         RestoreWorkspace();
+        RestoreAgentProjectFolder();
         TickerChart.BusyChanged += ChartHeaderActivity.Show;
         ScannerSettings.ScheduleChanged += ReloadRunSchedule;
+        ScannerSettings.SettingSaved += RememberSetting;
+        AddHandler(KeyDownEvent, HandleSettingsUndo, RoutingStrategies.Tunnel);
         WatchlistReport.ChartRequested += ShowChart;
         ScanReport.ChartRequested += ShowChart;
         EvaluationReport.ChartRequested += ShowChart;
@@ -115,7 +117,7 @@ public sealed partial class MainWindow : Window
         if (WorkspaceTabs.SelectedItem == ChartTab)
             TickerChart.UseWorkspace(_dataFolder);
         if (WorkspaceTabs.SelectedItem == AgentTerminalTab)
-            AgentTerminalPanel.Activate(_dataFolder);
+            AgentTerminalPanel.Activate(AgentProjectFolder);
         var report = (WorkspaceTabs.SelectedItem as TabItem)?.Content as ReportView;
         if (report != _activeReport)
         {
@@ -127,108 +129,9 @@ public sealed partial class MainWindow : Window
                 report == ScanReport ? ReportKind.Scan : ReportKind.Evaluation);
     }
 
-    private void OpenSettings(object? sender, RoutedEventArgs e)
-    {
-        if (!WorkspaceTabs.Items.Contains(SettingsTab))
-        {
-            DataFolderInput.Text = _dataFolder ?? string.Empty;
-            SettingsStatus.Text = _settingsWarning;
-            WorkspaceTabs.Items.Add(SettingsTab);
-            ScannerSettings.UseWorkspace(_dataFolder);
-        }
-
-        WorkspaceTabs.SelectedItem = SettingsTab;
-        DataFolderInput.Focus();
-    }
-
-    private void CloseSettings(object? sender, RoutedEventArgs e)
-    {
-        if (WorkspaceTabs.SelectedItem == SettingsTab)
-            WorkspaceTabs.SelectedItem = _previousTab ?? WorkspaceTabs.Items[0];
-
-        WorkspaceTabs.Items.Remove(SettingsTab);
-        e.Handled = true;
-    }
-
-    private async void BrowseForDataFolder(object? sender, RoutedEventArgs e)
-    {
-        if (!StorageProvider.CanPickFolder)
-        {
-            SettingsStatus.Text = "Folder browsing is unavailable.";
-            return;
-        }
-
-        try
-        {
-            var currentPath = DataFolderInput.Text;
-            using var startingFolder = Directory.Exists(currentPath)
-                ? await StorageProvider.TryGetFolderFromPathAsync(currentPath!)
-                : null;
-            var selected = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            {
-                Title = "Select Data Folder",
-                SuggestedStartLocation = startingFolder,
-                AllowMultiple = false
-            });
-
-            if (selected.Count == 0)
-                return;
-
-            using var folder = selected[0];
-            var path = folder.TryGetLocalPath();
-            if (path is null)
-            {
-                SettingsStatus.Text = "Select a local folder.";
-                return;
-            }
-
-            DataFolderInput.Text = path;
-            SettingsStatus.Text = null;
-        }
-        catch (Exception ex) when (IsSettingsError(ex) || ex is InvalidOperationException)
-        {
-            SettingsStatus.Text = $"Could not open the folder picker. {ex.Message}";
-        }
-    }
-
-    private void SaveDataFolder(object? sender, RoutedEventArgs e)
-    {
-        try
-        {
-            var path = DataFolderInput.Text?.Trim() ?? string.Empty;
-            if (!Directory.Exists(path))
-            {
-                SettingsStatus.Text = "Browse to an existing data folder.";
-                return;
-            }
-
-            var dataFolder = Path.GetFullPath(path);
-            _settings.SaveWorkspace(dataFolder, CurrentWindowPreferences());
-            _settings.SaveDataFolder(dataFolder);
-
-            var folderChanged = !string.Equals(_dataFolder, dataFolder, StringComparison.OrdinalIgnoreCase);
-            _dataFolder = dataFolder;
-            _saveWindowSize = true;
-            _settingsWarning = null;
-            DataFolderInput.Text = dataFolder;
-            SettingsStatus.Text = "Data folder saved.";
-            ShowDataFolder();
-            if (folderChanged)
-            {
-                TickerChart.UseWorkspace(_dataFolder);
-                AgentTerminalPanel.UseWorkspace(_dataFolder);
-                ScannerSettings.UseWorkspace(_dataFolder);
-                StartRunHistory();
-            }
-        }
-        catch (Exception ex) when (IsSettingsError(ex))
-        {
-            SettingsStatus.Text = $"Could not save the data folder. {ex.Message}";
-        }
-    }
-
     protected override void OnClosed(EventArgs e)
     {
+        ScannerSettings.CloseSettings();
         _activeReport?.Pause();
         TickerChart.Close();
         AgentTerminalPanel.Close();

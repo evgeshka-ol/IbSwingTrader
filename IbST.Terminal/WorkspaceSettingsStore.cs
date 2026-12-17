@@ -32,22 +32,49 @@ internal sealed class WorkspaceSettingsStore
         return !HasDataDirectories(legacy) && Directory.Exists(nested) ? nested : legacy;
     }
 
+    public string? ReadAgentProjectFolder()
+    {
+        var path = ReadIfPresent(Path.Combine(_profileDirectory, "agent-project-folder.txt"))?.Trim();
+        return string.IsNullOrEmpty(path) ? null : path;
+    }
+
+    public void SaveAgentProjectFolder(string? path) => SaveProfilePath("agent-project-folder.txt", path);
+
+    public static string? FindAgentProjectFolder(string? dataFolder)
+    {
+        foreach (var start in new[] { dataFolder, Environment.CurrentDirectory, AppContext.BaseDirectory })
+        {
+            if (start is null)
+                continue;
+            for (var directory = new DirectoryInfo(start); directory is not null; directory = directory.Parent)
+            {
+                if (File.Exists(Path.Combine(directory.FullName, "IbSwingTrader.slnx")) ||
+                    File.Exists(Path.Combine(directory.FullName, "IbSwingTrader.sln")))
+                    return directory.FullName;
+            }
+        }
+
+        return null;
+    }
+
     public WorkspacePreferences? ReadWorkspace(string dataFolder)
     {
         var json = ReadIfPresent(Path.Combine(dataFolder, WorkspaceFile));
         return json is null ? null : JsonSerializer.Deserialize<WorkspacePreferences>(json, JsonOptions);
     }
 
-    public void SaveDataFolder(string dataFolder)
+    public void SaveDataFolder(string? dataFolder) => SaveProfilePath("data-folder.txt", dataFolder);
+
+    private void SaveProfilePath(string name, string? path)
     {
         Directory.CreateDirectory(_profileDirectory);
-        WriteAtomically(Path.Combine(_profileDirectory, "data-folder.txt"), dataFolder + Environment.NewLine);
+        WriteAtomically(Path.Combine(_profileDirectory, name), path + Environment.NewLine);
     }
 
     public void SaveWorkspace(string dataFolder, WorkspacePreferences preferences) =>
         UpdateWorkspace(dataFolder, existing => preferences with { Reports = existing.Reports, CliExecutable = existing.CliExecutable });
 
-    public void SaveCliExecutable(string dataFolder, string executable) =>
+    public void SaveCliExecutable(string dataFolder, string? executable) =>
         UpdateWorkspace(dataFolder, existing => existing with { CliExecutable = executable });
 
     public void SaveReportLayout(string dataFolder, string report, ReportLayout layout) =>

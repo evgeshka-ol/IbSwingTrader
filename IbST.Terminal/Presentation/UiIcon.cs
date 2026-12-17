@@ -31,7 +31,7 @@ public sealed class UiIcon : Avalonia.Controls.Shapes.Path
         ["Up"] = "M4 10L10 4L16 10 M10 4V16",
         ["Down"] = "M4 10L10 16L16 10 M10 4V16",
         ["Stop"] = "M5 5H15V15H5Z",
-        ["NewFile"] = "M4 2H12L16 6V18H4Z M12 2V6H16 M7 12H13 M10 9V15"
+        ["Undo"] = "M8 3L3 8L8 13 M3 8H12A5 5 0 0 1 12 18H9"
     }.ToDictionary(entry => entry.Key, entry => Geometry.Parse(entry.Value), StringComparer.Ordinal);
 
     private static readonly IBrush Ink = Brush.Parse("#AEBAC8");

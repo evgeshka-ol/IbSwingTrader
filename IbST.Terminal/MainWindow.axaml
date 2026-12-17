@@ -187,21 +187,41 @@
             <ui:IconButton Glyph="Close" Label="Close settings" Click="CloseSettings" Padding="6,1" MinHeight="22" />
           </StackPanel>
         </TabItem.Header>
-        <ScrollViewer>
-          <StackPanel MaxWidth="840" Margin="16,24" Spacing="10">
-            <Label Content="Data Folder" Target="{Binding #DataFolderInput}" Padding="0" />
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <TextBox x:Name="DataFolderInput" MinWidth="280" IsReadOnly="True"
-                       AutomationProperties.Name="Data Folder" />
-              <ui:IconButton Grid.Column="1" Glyph="Folder" Label="Browse…" Click="BrowseForDataFolder"
-                      VerticalAlignment="Stretch" />
-            </Grid>
-            <ui:IconButton Glyph="Save" Label="Save" Click="SaveDataFolder" HorizontalAlignment="Left" />
+        <Grid RowDefinitions="Auto,*" Margin="4,12,4,0">
+          <Grid.Resources>
+            <SolidColorBrush x:Key="ExpanderHeaderBackground" Color="#282F39" />
+            <SolidColorBrush x:Key="ExpanderHeaderBackgroundPointerOver" Color="#303946" />
+            <SolidColorBrush x:Key="ExpanderHeaderBackgroundPressed" Color="#343E4C" />
+            <SolidColorBrush x:Key="ExpanderContentBackground" Color="#222932" />
+            <SolidColorBrush x:Key="TextControlBackground" Color="#252D37" />
+            <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#293340" />
+            <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#293340" />
+            <SolidColorBrush x:Key="ComboBoxBackground" Color="#252D37" />
+            <SolidColorBrush x:Key="ComboBoxBackgroundUnfocused" Color="#252D37" />
+          </Grid.Resources>
+          <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8" Margin="12,0,12,6">
             <TextBlock x:Name="SettingsStatus" TextWrapping="Wrap" Foreground="#9BA8B8"
-                       AutomationProperties.LiveSetting="Polite" />
-            <settings:ScannerSettingsView x:Name="ScannerSettings" />
-          </StackPanel>
-        </ScrollViewer>
+                       VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite" />
+            <ui:IconButton x:Name="UndoSettingsButton" Grid.Column="1" Glyph="Undo" IsEnabled="False"
+                           Label="Undo last settings change (Ctrl+Z)" Click="UndoLastSetting" />
+          </Grid>
+          <ScrollViewer Grid.Row="1">
+            <StackPanel MaxWidth="840" Margin="16,8,16,24" Spacing="10">
+              <Label Content="Data Folder" Target="{Binding #DataFolderInput}" Padding="0" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="DataFolderInput" IsReadOnly="True" AutomationProperties.Name="Data Folder" />
+                <ui:IconButton Grid.Column="1" Glyph="Folder" Label="Browse…" Click="BrowseForDataFolder" />
+              </Grid>
+              <Label Content="Agent project folder" Target="{Binding #AgentProjectFolderInput}" Padding="0" />
+              <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <TextBox x:Name="AgentProjectFolderInput" IsReadOnly="True"
+                         AutomationProperties.Name="Agent project folder" />
+                <ui:IconButton Grid.Column="1" Glyph="Folder" Label="Browse…" Click="BrowseAgentProjectFolder" />
+              </Grid>
+              <settings:ScannerSettingsView x:Name="ScannerSettings" />
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
       </TabItem>
     </TabControl>
   </Grid>

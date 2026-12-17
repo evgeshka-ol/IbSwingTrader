@@ -45,7 +45,7 @@ internal sealed record CliConfiguration(string Path, string Contents)
         try
         {
             if (!string.Equals(Contents, File.ReadAllText(Path), StringComparison.Ordinal))
-                throw new IOException("The settings file changed on disk. Reload it before saving.");
+                throw new IOException("The settings file changed on disk. Close and reopen Settings before editing again.");
 
             WorkspaceSettingsStore.WriteAtomically(Path, contents);
             return this with { Contents = contents };
