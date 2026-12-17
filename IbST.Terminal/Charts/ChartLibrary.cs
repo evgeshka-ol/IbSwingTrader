@@ -1,9 +1,10 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace IbST.Terminal.Charts;
 
 internal sealed record SavedChart(ChartData Data, ChartViewport Viewport, DateTimeOffset SavedAt,
-    byte[] Preview, int PreviewVersion = 0)
+    byte[] Preview, int PreviewVersion = 0, ChartSource? Source = null)
 {
     internal const int CurrentPreviewVersion = 2;
 }
@@ -45,17 +46,26 @@ internal static class ChartLibrary
     public static void Delete(string root, SavedChartEntry entry) =>
         File.Delete(Path.Combine(Folder(root), entry.FileName));
 
-    public static void Save(string root, SavedChart chart)
+    public static SavedChartEntry? FindDuplicate(string root, ChartData data) =>
+        Read(root, CancellationToken.None).Charts.FirstOrDefault(entry =>
+            entry.Chart.Data.Ticker.Equals(data.Ticker, StringComparison.OrdinalIgnoreCase) &&
+            entry.Chart.Data.Frame == data.Frame &&
+            entry.Chart.Data.ScanTime == data.ScanTime);
+
+    public static void Save(string root, SavedChart chart, SavedChartEntry? replacement)
     {
         var folder = Folder(root);
         Directory.CreateDirectory(folder);
-        var path = Path.Combine(folder, $"{chart.SavedAt:yyyyMMdd-HHmmssfff}-{Guid.NewGuid():N}.json");
-        var temporary = path + ".tmp";
+        var key = JsonSerializer.SerializeToUtf8Bytes<string[]>(
+            [chart.Data.Ticker.ToUpperInvariant(), chart.Data.Frame.ToString(), chart.Data.ScanTime]);
+        var file = replacement?.FileName ?? $"{Convert.ToHexString(SHA256.HashData(key))}.json";
+        var path = Path.Combine(folder, file);
+        var temporary = Path.Combine(folder, $"{Guid.NewGuid():N}.tmp");
         try
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
                 JsonSerializer.Serialize(stream, chart);
-            File.Move(temporary, path);
+            File.Move(temporary, path, overwrite: replacement is not null);
         }
         finally
         {

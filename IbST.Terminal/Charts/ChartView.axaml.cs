@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -17,6 +18,7 @@ public sealed partial class ChartView : UserControl
     private CancellationTokenSource? _load;
     private CancellationTokenSource? _library;
     private bool _changingFrame;
+    private bool _saving;
 
     internal event Action<bool>? BusyChanged;
 
@@ -24,6 +26,7 @@ public sealed partial class ChartView : UserControl
     {
         InitializeComponent();
         Timeframe.SelectionChanged += ChangeFrame;
+        ChartTitle.AddHandler(PointerPressedEvent, SelectTicker, RoutingStrategies.Tunnel);
         Timeframe.IsEnabled = false;
     }
 
@@ -37,7 +40,7 @@ public sealed partial class ChartView : UserControl
         _load?.Cancel();
         _frames.Clear();
         Timeframe.IsEnabled = false;
-        ChartTitle.Text = "";
+        SetTitle("", null);
         ChartDetails.Text = "";
         Show(null, null, "Select a row in Watchlist, Scan, or Evaluation Dataset.");
         SetBusy(false);
@@ -87,7 +90,7 @@ public sealed partial class ChartView : UserControl
         using var operation = new CancellationTokenSource();
         _load = operation;
         var cancellation = operation.Token;
-        ChartTitle.Text = $"{request.Row["Ticker"]} · {frame}";
+        SetTitle(request.Row["Ticker"], frame);
         ChartDetails.Text = request.Report;
         Show(null, null, "Loading chart…");
         SetBusy(true);
@@ -119,7 +122,8 @@ public sealed partial class ChartView : UserControl
     {
         _displayed = data;
         Plot.Show(data, viewport);
-        SaveChartButton.IsEnabled = ResetViewButton.IsEnabled = data is { Count: > 0 };
+        ResetViewButton.IsEnabled = data is { Count: > 0 };
+        SaveChartButton.IsEnabled = !_saving && ResetViewButton.IsEnabled;
         PlotStatus.Text = status ?? (data?.Count > 0 ? "" : "No chart series are available for this row.");
         PlotStatus.IsVisible = PlotStatus.Text.Length > 0;
         Sources.Text = "";
@@ -127,12 +131,30 @@ public sealed partial class ChartView : UserControl
         if (data is null)
             return;
 
-        ChartTitle.Text = $"{data.Ticker} · {data.Frame}";
+        SetTitle(data.Ticker, data.Frame);
         var time = string.IsNullOrWhiteSpace(data.ScanTime) ? "Scan time unavailable" : data.ScanTime;
         ChartDetails.Text = $"{time} · {data.Report}";
         Sources.Text = string.Join("\n", data.Series.GroupBy(series => series.Source)
             .Select(group => $"{group.Key} · {string.Join(", ", group.Select(series => series.Label))}"));
         ChartNotes.Text = string.Join("  ", data.Notes);
+    }
+
+    private void SetTitle(string ticker, ChartFrame? frame)
+    {
+        if (ChartTitle.Text != ticker)
+            ChartTitle.Text = ticker;
+        ChartFrameTitle.Text = frame is { } timeframe ? $"· {timeframe}" : "";
+    }
+
+    private void SelectTicker(object? sender, PointerPressedEventArgs e)
+    {
+        if (e.ClickCount != 2 || !e.GetCurrentPoint(ChartTitle).Properties.IsLeftButtonPressed ||
+            string.IsNullOrEmpty(ChartTitle.Text))
+            return;
+
+        ChartTitle.Focus();
+        ChartTitle.SelectAll();
+        e.Handled = true;
     }
 
     private void SetBusy(bool busy)
@@ -145,15 +167,24 @@ public sealed partial class ChartView : UserControl
 
     private async void SaveChart(object? sender, RoutedEventArgs e)
     {
-        if (_root is not { } root || _displayed is not { Count: > 0 } data)
+        if (_saving || _root is not { } root || _displayed is not { Count: > 0 } data)
             return;
 
+        _saving = true;
         SaveChartButton.IsEnabled = false;
         try
         {
+            var source = _request is { FindOriginalRow: false } request ? ChartDataReader.CaptureSource(request) : null;
             var saved = new SavedChart(data, Plot.Viewport, DateTimeOffset.Now, Plot.MakePreview(),
-                SavedChart.CurrentPreviewVersion);
-            await Task.Run(() => ChartLibrary.Save(root, saved));
+                SavedChart.CurrentPreviewVersion, source);
+            var duplicate = await Task.Run(() => ChartLibrary.FindDuplicate(root, data));
+            if (root != _root || (duplicate is not null && !await ConfirmChartAction(data, "Replace")))
+                return;
+
+            if (root != _root)
+                return;
+
+            await Task.Run(() => ChartLibrary.Save(root, saved, duplicate));
             if (root == _root)
                 await RefreshLibrary();
         }
@@ -164,6 +195,7 @@ public sealed partial class ChartView : UserControl
         }
         finally
         {
+            _saving = false;
             SaveChartButton.IsEnabled = _displayed is { Count: > 0 };
         }
     }
@@ -241,50 +273,13 @@ public sealed partial class ChartView : UserControl
         var delete = new MenuItem { Header = "Delete saved chart…" };
         delete.Click += (_, _) => DeleteSavedChart(root, entry);
         option.ContextMenu = new ContextMenu { Items = { delete } };
-        option.Click += (_, _) => OpenSaved(chart);
+        option.Click += (_, _) => OpenSaved(root, chart);
         Previews.Children.Add(option);
     }
 
     private async void DeleteSavedChart(string root, SavedChartEntry entry)
     {
-        if (TopLevel.GetTopLevel(this) is not Window owner)
-            return;
-
-        var chart = entry.Chart.Data;
-        var dialog = new Window
-        {
-            Title = "Delete saved chart",
-            Width = 380,
-            SizeToContent = SizeToContent.Height,
-            CanResize = false,
-            ShowInTaskbar = false,
-            WindowStartupLocation = WindowStartupLocation.CenterOwner
-        };
-        var cancel = new Button { Content = "Cancel", IsCancel = true };
-        var delete = new Button { Content = "Delete" };
-        cancel.Click += (_, _) => dialog.Close(false);
-        delete.Click += (_, _) => dialog.Close(true);
-        dialog.Content = new StackPanel
-        {
-            Margin = new Thickness(18),
-            Spacing = 16,
-            Children =
-            {
-                new TextBlock
-                {
-                    Text = $"Delete the saved chart for {chart.Ticker} · {chart.Frame}?\n{chart.ScanTime}",
-                    TextWrapping = TextWrapping.Wrap
-                },
-                new StackPanel
-                {
-                    Orientation = Avalonia.Layout.Orientation.Horizontal,
-                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
-                    Spacing = 8,
-                    Children = { cancel, delete }
-                }
-            }
-        };
-        if (!await dialog.ShowDialog<bool>(owner))
+        if (!await ConfirmChartAction(entry.Chart.Data, "Delete"))
             return;
 
         try
@@ -300,6 +295,47 @@ public sealed partial class ChartView : UserControl
         }
     }
 
+    private Task<bool> ConfirmChartAction(ChartData chart, string action)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+            return Task.FromResult(false);
+
+        var dialog = new Window
+        {
+            Title = $"{action} saved chart",
+            Width = 380,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var accept = new Button { Content = action };
+        cancel.Click += (_, _) => dialog.Close(false);
+        accept.Click += (_, _) => dialog.Close(true);
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(18),
+            Spacing = 16,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = $"{action} the saved chart for {chart.Ticker} · {chart.Frame}?\n{chart.ScanTime}",
+                    TextWrapping = TextWrapping.Wrap
+                },
+                new StackPanel
+                {
+                    Orientation = Avalonia.Layout.Orientation.Horizontal,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children = { cancel, accept }
+                }
+            }
+        };
+        return dialog.ShowDialog<bool>(owner);
+    }
+
     private static Bitmap LoadThumbnail(SavedChart chart)
     {
         if (chart.PreviewVersion < SavedChart.CurrentPreviewVersion)
@@ -313,14 +349,15 @@ public sealed partial class ChartView : UserControl
         return new Bitmap(buffer);
     }
 
-    private void OpenSaved(SavedChart chart)
+    private void OpenSaved(string root, SavedChart chart)
     {
         _load?.Cancel();
-        _request = null;
+        _request = ChartDataReader.RestoreRequest(root, chart);
         _frames.Clear();
+        _frames[chart.Data.Frame] = (chart.Data, chart.Viewport);
         _changingFrame = true;
         Timeframe.SelectedIndex = (int)chart.Data.Frame;
-        Timeframe.IsEnabled = false;
+        Timeframe.IsEnabled = true;
         _changingFrame = false;
         SetBusy(false);
         Show(chart.Data, chart.Viewport);
