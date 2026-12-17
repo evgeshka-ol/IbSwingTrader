@@ -185,9 +185,15 @@ public sealed partial class MainWindow
         var changed = _runs.Length != entries.Length || _runs.Zip(entries).Any(pair =>
             pair.First.Key != pair.Second.Key || pair.First.Status != pair.Second.Status ||
             pair.First.Started != pair.Second.Started || pair.First.EvaluationSkipped != pair.Second.EvaluationSkipped);
+        var selected = CurrentEntry();
         _runs = entries;
         if (_selectedRun is not null && CurrentEntry() is null)
-            SelectRun(null);
+        {
+            var replacement = selected is { Files.Length: 0, Slot: { } slot }
+                ? _runs.FirstOrDefault(entry => entry.Slot == slot && entry.Command == selected.Command)
+                : null;
+            SelectRun(replacement?.Key);
+        }
 
         var latest = _runs.FirstOrDefault(entry => entry.Started is not null);
         if (latest is not null && (_selectedRun is null ||
@@ -238,12 +244,12 @@ public sealed partial class MainWindow
             HistoryTree.Items.Clear();
             foreach (var year in days.GroupBy(day => day.Key.Year))
             {
-                var expandYear = filter.Length != 0 || year.Any(day => day.Any(entry => entry.Key == _selectedRun));
+                var expandYear = filter.Length != 0 || year.Any(day => day.Any(ShouldRevealSlot));
                 var yearItem = Node($"year:{year.Key}", year.Key.ToString(CultureInfo.InvariantCulture), expandYear);
                 HistoryTree.Items.Add(yearItem);
                 foreach (var month in year.GroupBy(day => day.Key.Month))
                 {
-                    var expandMonth = filter.Length != 0 || month.Any(day => day.Any(entry => entry.Key == _selectedRun));
+                    var expandMonth = filter.Length != 0 || month.Any(day => day.Any(ShouldRevealSlot));
                     var monthItem = Node($"month:{year.Key}-{month.Key}",
                         CultureInfo.InvariantCulture.DateTimeFormat.GetMonthName(month.Key), expandMonth);
                     yearItem.Items.Add(monthItem);
@@ -263,9 +269,11 @@ public sealed partial class MainWindow
         }
     }
 
+    private bool ShouldRevealSlot(RunEntry entry) => entry.Key == _selectedRun || entry.Status == "Not run yet";
+
     private void AddDay(TreeViewItem month, DateOnly day, IEnumerable<RunEntry> entries)
     {
-        var expand = entries.Any(entry => entry.Key == _selectedRun) || !string.IsNullOrWhiteSpace(HistoryFilter.Text);
+        var expand = entries.Any(ShouldRevealSlot) || !string.IsNullOrWhiteSpace(HistoryFilter.Text);
         var dayItem = Node($"day:{day:O}", day.ToString("ddd, dd MMM", CultureInfo.InvariantCulture), expand);
         month.Items.Add(dayItem);
 
