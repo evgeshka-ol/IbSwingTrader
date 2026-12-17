@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using IbST.Terminal.Charts;
 using IbST.Terminal.RunHistory;
 using System.Globalization;
 using System.Text.Json;
@@ -13,7 +14,8 @@ public sealed partial class MainWindow
 {
     private const double LogRowHeight = 28;
     private readonly Dictionary<string, TreeViewItem> _historyNodes = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _expandedHistoryNodes = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, bool> _historyExpansion = new(StringComparer.Ordinal);
+    private bool? _bulkHistoryExpansion;
     private CancellationTokenSource? _historyRefresh;
     private CancellationTokenSource? _logRefresh;
     private bool _loadingHistory;
@@ -49,7 +51,8 @@ public sealed partial class MainWindow
         _runs = [];
         _activeRun = null;
         _historyNodes.Clear();
-        _expandedHistoryNodes.Clear();
+        _historyExpansion.Clear();
+        _bulkHistoryExpansion = null;
         SelectRun(null);
         RebuildHistoryTree();
         if (_dataFolder is null)
@@ -227,13 +230,8 @@ public sealed partial class MainWindow
 
     private void RebuildHistoryTree()
     {
-        foreach (var (key, node) in _historyNodes)
-        {
-            if (node.IsExpanded)
-                _expandedHistoryNodes.Add(key);
-            else
-                _expandedHistoryNodes.Remove(key);
-        }
+        foreach (var (key, node) in _historyNodes.Where(pair => pair.Value.Items.Count > 0))
+            _historyExpansion[key] = node.IsExpanded;
 
         var filter = HistoryFilter.Text?.Trim() ?? "";
         var days = _runs.GroupBy(run => run.Day).Where(day => MatchesDate(day.Key, filter));
@@ -260,6 +258,7 @@ public sealed partial class MainWindow
 
             var target = _selectedRun is not null ? _historyNodes.GetValueOrDefault(_selectedRun) : null;
             HistoryTree.SelectedItem = target;
+            UpdateHistoryExpansionButton();
             if (!_loadingHistory)
                 ShowHistoryStatus();
         }
@@ -274,7 +273,7 @@ public sealed partial class MainWindow
     private void AddDay(TreeViewItem month, DateOnly day, IEnumerable<RunEntry> entries)
     {
         var expand = entries.Any(ShouldRevealSlot) || !string.IsNullOrWhiteSpace(HistoryFilter.Text);
-        var dayItem = Node($"day:{day:O}", day.ToString("ddd, dd MMM", CultureInfo.InvariantCulture), expand);
+        var dayItem = Node($"day:{day:O}", day.ToString("yyyy-MM-dd (dddd)", CultureInfo.InvariantCulture), expand);
         month.Items.Add(dayItem);
 
         foreach (var session in entries.OrderByDescending(entry => entry.Slot is { } slot
@@ -299,7 +298,7 @@ public sealed partial class MainWindow
                 var origin = entry.Origin is { } source ? $" · {source}" : "";
                 var time = JournalText.ToExchange(entry.Started!.Value).ToString("HH:mm");
                 sessionNode.Items.Add(Node(entry.Key, $"{entry.Stage}{origin} · {time} · {entry.Status}",
-                    tag: entry.Key));
+                    tag: entry.Key, running: entry.Status == "Running"));
             }
 
             foreach (var entry in session.Where(entry => entry.Started is null &&
@@ -312,17 +311,56 @@ public sealed partial class MainWindow
         }
     }
 
-    private TreeViewItem Node(string key, string header, bool expand = false, string? tag = null)
+    private TreeViewItem Node(string key, string header, bool expand = false, string? tag = null, bool running = false)
     {
+        var label = new TextBlock { Text = header, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis };
         var node = new TreeViewItem
         {
-            Header = new TextBlock { Text = header, TextTrimming = Avalonia.Media.TextTrimming.CharacterEllipsis },
+            Header = label,
             Tag = tag,
-            IsExpanded = expand || _expandedHistoryNodes.Contains(key)
+            IsExpanded = (expand && _bulkHistoryExpansion != false) ||
+                _historyExpansion.GetValueOrDefault(key, _bulkHistoryExpansion == true)
+        };
+        if (running)
+        {
+            var activity = new ChartActivity { Width = 14, Height = 14 };
+            activity.Show(true);
+            Grid.SetColumn(label, 1);
+            node.Header = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+                ColumnSpacing = 6,
+                Children = { activity, label }
+            };
+        }
+        node.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TreeViewItem.IsExpandedProperty && !_restoringTree)
+                UpdateHistoryExpansionButton();
         };
         ToolTip.SetTip(node, header);
         _historyNodes.Add(key, node);
         return node;
+    }
+
+    private void ToggleHistoryExpansion(object? sender, RoutedEventArgs e)
+    {
+        var branches = _historyNodes.Values.Where(node => node.Items.Count > 0).ToArray();
+        var expand = !branches.Any(node => node.IsExpanded);
+        _bulkHistoryExpansion = expand;
+        _historyExpansion.Clear();
+        foreach (var node in branches)
+            node.IsExpanded = expand;
+        UpdateHistoryExpansionButton();
+    }
+
+    private void UpdateHistoryExpansionButton()
+    {
+        var branches = _historyNodes.Values.Where(node => node.Items.Count > 0);
+        var expanded = branches.Any(node => node.IsExpanded);
+        HistoryExpansionButton.IsEnabled = branches.Any();
+        HistoryExpansionButton.Label = expanded ? "Collapse all" : "Expand all";
+        HistoryExpansionButton.Glyph = expanded ? "Collapse" : "Expand";
     }
 
     private static string SessionName(DateTime time) => time.Hour switch
@@ -334,7 +372,7 @@ public sealed partial class MainWindow
     };
 
     private static bool MatchesDate(DateOnly date, string filter) =>
-        date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture).Contains(filter, StringComparison.OrdinalIgnoreCase) ||
+        date.ToString("yyyy-MM-dd (dddd)", CultureInfo.InvariantCulture).Contains(filter, StringComparison.OrdinalIgnoreCase) ||
         date.ToString("dd MMMM yyyy", CultureInfo.InvariantCulture).Contains(filter, StringComparison.OrdinalIgnoreCase);
 
     private void SelectHistoryEntry(object? sender, SelectionChangedEventArgs e)

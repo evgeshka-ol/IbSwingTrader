@@ -1,4 +1,5 @@
 <UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:ui="using:IbST.Terminal.Presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:charts="using:IbST.Terminal.Charts"
              x:Class="IbST.Terminal.Charts.ChartView">
@@ -7,19 +8,19 @@
       <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
         <StackPanel Spacing="4">
           <TextBlock x:Name="ChartTitle" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" />
-          <TextBlock x:Name="ChartDetails" TextWrapping="Wrap" Foreground="#48586A" />
+          <TextBlock x:Name="ChartDetails" TextWrapping="Wrap" Foreground="#9BA8B8" />
         </StackPanel>
         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Top">
           <ComboBox x:Name="Timeframe" SelectedIndex="0" MinWidth="65" AutomationProperties.Name="Timeframe">
             <ComboBoxItem Content="H4" />
             <ComboBoxItem Content="D1" />
           </ComboBox>
-          <Button x:Name="ResetViewButton" Content="Reset zoom" IsEnabled="False" Click="ResetZoom" />
-          <Button x:Name="SaveChartButton" Content="Save Chart" IsEnabled="False" Click="SaveChart" />
+          <ui:IconButton x:Name="ResetViewButton" Glyph="Reset" Label="Reset zoom" IsEnabled="False" Click="ResetZoom" />
+          <ui:IconButton x:Name="SaveChartButton" Glyph="Save" Label="Save Chart" IsEnabled="False" Click="SaveChart" />
         </StackPanel>
       </Grid>
-      <TextBlock x:Name="Sources" Grid.Row="1" TextWrapping="Wrap" FontSize="12" Foreground="#48586A" />
-      <Border Grid.Row="2" BorderBrush="#E2E8F0" BorderThickness="1" Background="White">
+      <TextBlock x:Name="Sources" Grid.Row="1" TextWrapping="Wrap" FontSize="12" Foreground="#9BA8B8" />
+      <Border Grid.Row="2" BorderBrush="#35404C" BorderThickness="1" Background="#1B1F25">
         <Grid>
           <charts:ChartPlot x:Name="Plot" ClipToBounds="True"
                             AutomationProperties.Name="Price, Bollinger, RSI, and MACD chart" />
@@ -28,15 +29,15 @@
                                   HorizontalAlignment="Center" IsVisible="False"
                                   AutomationProperties.Name="Loading chart" />
             <TextBlock x:Name="PlotStatus" Text="Select a row in Watchlist, Scan, or Evaluation Dataset."
-                       TextAlignment="Center" TextWrapping="Wrap" Margin="8" Foreground="#48586A" />
+                       TextAlignment="Center" TextWrapping="Wrap" Margin="8" Foreground="#9BA8B8" />
           </StackPanel>
         </Grid>
       </Border>
-      <TextBlock x:Name="ChartNotes" Grid.Row="3" TextWrapping="Wrap" FontSize="12" Foreground="#48586A" />
+      <TextBlock x:Name="ChartNotes" Grid.Row="3" TextWrapping="Wrap" FontSize="12" Foreground="#9BA8B8" />
     </Grid>
     <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*" RowSpacing="8">
       <TextBlock Text="Saved Charts" FontWeight="SemiBold" FontSize="15" />
-      <TextBlock x:Name="LibraryStatus" Grid.Row="1" TextWrapping="Wrap" FontSize="12" Foreground="#48586A" />
+      <TextBlock x:Name="LibraryStatus" Grid.Row="1" TextWrapping="Wrap" FontSize="12" Foreground="#9BA8B8" />
       <ScrollViewer Grid.Row="2" HorizontalScrollBarVisibility="Disabled">
         <StackPanel x:Name="Previews" Spacing="8" />
       </ScrollViewer>

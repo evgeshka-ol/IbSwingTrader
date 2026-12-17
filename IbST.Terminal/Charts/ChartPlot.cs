@@ -11,18 +11,21 @@ internal sealed record ChartViewport(int First, int Length);
 
 public sealed class ChartPlot : Control
 {
-    private static readonly IBrush Ink = Brush.Parse("#27374A");
-    private static readonly IPen GridLine = new Pen(Brush.Parse("#E2E8F0"));
-    private static readonly IPen Guide = new Pen(Brush.Parse("#8EA0B5"), 1, DashStyle.Dash);
-    private static readonly IBrush Up = Brush.Parse("#078271");
-    private static readonly IBrush Down = Brush.Parse("#B93E51");
+    private static readonly IBrush Ink = Brush.Parse("#AEBDC9");
+    private static readonly IPen GridLine = new Pen(Brush.Parse("#303B48"));
+    private static readonly IPen Guide = new Pen(Brush.Parse("#687E95"), 1, DashStyle.Dash);
+    private static readonly IBrush Up = Brush.Parse("#319C87");
+    private static readonly IBrush Down = Brush.Parse("#CC626F");
     private static readonly IPen UpWick = new Pen(Up);
     private static readonly IPen DownWick = new Pen(Down);
-    private static readonly IPen Band = new Pen(Brush.Parse("#527CAE"), 1.3);
-    private static readonly IPen Middle = new Pen(Brush.Parse("#AC681B"), 1.45);
-    private static readonly IPen Rsi = new Pen(Brush.Parse("#7758B1"), 1.6);
-    private static readonly IPen Macd = new Pen(Brush.Parse("#1A639C"), 1.6);
-    private static readonly IPen Signal = new Pen(Brush.Parse("#AC681B"), 1.6);
+    private static readonly IPen Band = new Pen(Brush.Parse("#C9B877"), 1.3);
+    private static readonly IPen Middle = new Pen(Brush.Parse("#D99F67"), 1.45);
+    private static readonly IPen Rsi = new Pen(Brush.Parse("#A38AD1"), 1.6);
+    private static readonly IPen Macd = new Pen(Brush.Parse("#9BAED4"), 1.6);
+    private static readonly IPen Signal = new Pen(Brush.Parse("#CF7578"), 1.6);
+    private static readonly IBrush PlotBackground = Brush.Parse("#171D24");
+    private static readonly IBrush BandFill = Brush.Parse("#25C9B877");
+    private static readonly IBrush BadgeInk = Brush.Parse("#24202A");
     private static readonly Typeface PlotFont = new("Segoe UI");
     private static readonly (ChartMetric First, ChartMetric Last, string Caption)[] Panels =
     [
@@ -77,7 +80,7 @@ public sealed class ChartPlot : Control
 
     private void Draw(DrawingContext context, Size size, Point? pointer)
     {
-        context.DrawRectangle(Brushes.White, null, new Rect(size));
+        context.DrawRectangle(PlotBackground, null, new Rect(size));
         if (_data is null || _viewport.Length == 0 || size.Width <= Left + Right || size.Height < 110)
             return;
 
@@ -149,6 +152,9 @@ public sealed class ChartPlot : Control
                 context.DrawLine(Guide, new Point(x, area.Top), new Point(x, area.Bottom));
             }
 
+            if (first == ChartMetric.Open)
+                DrawBandFill(context, area.Width, series, Y);
+
             var completeOhlc = first == ChartMetric.Open && DrawCandles(context, area.Width, series, Y);
             foreach (var item in series)
             {
@@ -164,6 +170,17 @@ public sealed class ChartPlot : Control
             }
         }
 
+        if (first == ChartMetric.Open && series.FirstOrDefault(item => item.Metric == ChartMetric.Middle) is { } middle &&
+            middle.Values.LastOrDefault(value => value.HasValue) is { } current)
+        {
+            var inset = Math.Min(9, area.Height / 2);
+            var y = Math.Clamp(Y(current), area.Top + inset, area.Bottom - inset);
+            var marker = current > max ? "↑ " : current < min ? "↓ " : "";
+            var text = Format(marker + current.ToString("0.##", CultureInfo.InvariantCulture), 11, BadgeInk);
+            context.DrawRectangle(Middle.Brush, null, new Rect(area.Right + 3, y - 9, Right - 6, 18), 3, 3);
+            context.DrawText(text, new Point(area.Right + 6, y - text.Height / 2));
+        }
+
         if (hover is { } observation)
         {
             var details = string.Join("   ", series.Select(item => (item.Label, Value: At(item, observation)))
@@ -172,6 +189,43 @@ public sealed class ChartPlot : Control
             using (context.PushClip(new Rect(Left + 156, area.Top - 21, Math.Max(0, area.Width - 156), 20)))
                 Text(context, details, new Point(Left + 156, area.Top - 17), 10);
         }
+    }
+
+    private void DrawBandFill(DrawingContext context, double width, ChartSeries[] series, Func<double, double> y)
+    {
+        var upper = series.FirstOrDefault(item => item.Metric == ChartMetric.Upper);
+        var lower = series.FirstOrDefault(item => item.Metric == ChartMetric.Lower);
+        if (upper is null || lower is null || upper.FromCache != lower.FromCache ||
+            _data!.Start(upper) != _data.Start(lower))
+            return;
+
+        var fill = new StreamGeometry();
+        using (var figure = fill.Open())
+        {
+            var end = _viewport.First + _viewport.Length;
+            var index = _viewport.First;
+            while (index < end)
+            {
+                if (At(upper, index) is not { } top || At(lower, index) is not { } bottom)
+                {
+                    index++;
+                    continue;
+                }
+
+                var first = index++;
+                figure.BeginFigure(new Point(X(first, width), y(top)), true);
+                while (index < end && At(upper, index) is { } nextTop && At(lower, index).HasValue)
+                {
+                    figure.LineTo(new Point(X(index, width), y(nextTop)));
+                    index++;
+                }
+                for (var point = index - 1; point > first; point--)
+                    figure.LineTo(new Point(X(point, width), y(At(lower, point)!.Value)));
+                figure.LineTo(new Point(X(first, width), y(bottom)));
+                figure.EndFigure(true);
+            }
+        }
+        context.DrawGeometry(BandFill, null, fill);
     }
 
     private bool DrawCandles(DrawingContext context, double width, ChartSeries[] series, Func<double, double> y)
@@ -256,8 +310,8 @@ public sealed class ChartPlot : Control
     private double X(int index, double width) =>
         Left + (index - _viewport.First + 0.5) / _viewport.Length * width;
 
-    private static FormattedText Format(string value, double size = 10) =>
-        new(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, PlotFont, size, Ink);
+    private static FormattedText Format(string value, double size = 10, IBrush? color = null) =>
+        new(value, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, PlotFont, size, color ?? Ink);
 
     private static void Text(DrawingContext context, string value, Point point, double size) =>
         context.DrawText(Format(value, size), point);

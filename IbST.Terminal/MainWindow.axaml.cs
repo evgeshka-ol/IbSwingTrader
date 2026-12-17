@@ -1,3 +1,4 @@
+using Avalonia.Input;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -20,6 +21,7 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AddHandler(KeyDownEvent, SwitchWorkspaceTab, RoutingStrategies.Tunnel, handledEventsToo: true);
         WorkspaceTabs.Items.Remove(SettingsTab);
         RestoreWorkspace();
         TickerChart.BusyChanged += ChartHeaderActivity.Show;
@@ -76,6 +78,19 @@ public sealed partial class MainWindow : Window
         }
 
         ShowDataFolder();
+    }
+
+    private void SwitchWorkspaceTab(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Tab || e.KeyModifiers is not (KeyModifiers.Control or (KeyModifiers.Control | KeyModifiers.Shift)))
+            return;
+        var count = WorkspaceTabs.Items.Count;
+        if (count < 2)
+            return;
+
+        var step = e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1;
+        WorkspaceTabs.SelectedIndex = (WorkspaceTabs.SelectedIndex + step + count) % count;
+        e.Handled = true;
     }
 
     private void RememberTab(object? sender, SelectionChangedEventArgs e)

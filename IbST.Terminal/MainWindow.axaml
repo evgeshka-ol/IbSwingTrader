@@ -1,4 +1,5 @@
 <Window xmlns="https://github.com/avaloniaui"
+        xmlns:ui="using:IbST.Terminal.Presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:agent="using:IbST.Terminal.AgentTerminal"
         xmlns:charts="using:IbST.Terminal.Charts"
@@ -10,62 +11,75 @@
         MinWidth="780" MinHeight="480"
         WindowStartupLocation="CenterScreen"
         FontFamily="Segoe UI"
-        Background="#F8FAFC">
+        Background="#1B1F25">
   <Window.Styles>
     <Style Selector="TextBlock.workspace-status">
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="VerticalAlignment" Value="Center" />
-      <Setter Property="Foreground" Value="#526179" />
+      <Setter Property="Foreground" Value="#9BA8B8" />
     </Style>
   </Window.Styles>
 
   <Grid ColumnDefinitions="282,*">
-    <Border Background="#162335" Padding="18,22,18,16">
+    <Border Background="#242931" Padding="12,14,12,12" BorderBrush="#343D49" BorderThickness="0,0,1,0">
       <Grid RowDefinitions="Auto,*,Auto">
-        <TextBlock Text="Run History"
-                   FontSize="16" FontWeight="SemiBold" Foreground="#F1F5F9" />
+        <Grid ColumnDefinitions="*,Auto">
+          <TextBlock Text="Run History" FontSize="15" FontWeight="SemiBold" Foreground="#CDD4DD"
+                     VerticalAlignment="Center" />
+          <ui:IconButton x:Name="HistoryExpansionButton" Grid.Column="1" Glyph="Expand"
+                         Label="Expand all" Click="ToggleHistoryExpansion" />
+        </Grid>
         <Grid Grid.Row="1" RowDefinitions="Auto,*,Auto" Margin="0,14,0,12">
           <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
             <TextBox x:Name="HistoryFilter" PlaceholderText="Filter by date"
                      AutomationProperties.Name="Filter run history by date" TextChanged="FilterHistory" />
-            <Button Grid.Column="1" Content="×" Click="ClearHistoryFilter"
-                    AutomationProperties.Name="Clear date filter" ToolTip.Tip="Clear date filter" />
+            <ui:IconButton Grid.Column="1" Glyph="Close" Label="Clear date filter" Click="ClearHistoryFilter" />
           </Grid>
-          <ThemeVariantScope Grid.Row="1" RequestedThemeVariant="Dark">
-            <TreeView x:Name="HistoryTree" Margin="0,10,0,0"
-                      Background="Transparent" Foreground="#F1F5F9"
-                      AutomationProperties.Name="Run history" SelectionChanged="SelectHistoryEntry" />
-          </ThemeVariantScope>
-          <TextBlock x:Name="HistoryStatus" Grid.Row="2" Foreground="#BECBDC" TextWrapping="Wrap" />
+          <TreeView x:Name="HistoryTree" Grid.Row="1" Margin="0,10,0,0"
+                    Background="Transparent" Foreground="#CDD4DD"
+                    ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                    AutomationProperties.Name="Run history" SelectionChanged="SelectHistoryEntry" />
+          <TextBlock x:Name="HistoryStatus" Grid.Row="2" Foreground="#9BA8B8" TextWrapping="Wrap" />
         </Grid>
         <StackPanel Grid.Row="2" Spacing="8">
-          <TextBlock x:Name="DataFolderStatus" Foreground="#BECBDC" FontSize="12"
+          <TextBlock x:Name="DataFolderStatus" Foreground="#9BA8B8" FontSize="12"
                      TextTrimming="CharacterEllipsis" />
-          <Button Content="Settings" Click="OpenSettings"
-                  HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                  Padding="12,8" />
+          <ui:IconButton Glyph="Settings" Label="Settings" Click="OpenSettings"
+                  HorizontalAlignment="Left" />
         </StackPanel>
       </Grid>
     </Border>
 
     <TabControl x:Name="WorkspaceTabs" Grid.Column="1" Margin="16,10,16,16" SelectedIndex="0"
                 SelectionChanged="RememberTab">
-      <TabItem x:Name="RunLogTab" Header="Run Log">
+      <TabItem x:Name="RunLogTab" AutomationProperties.Name="Run Log">
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <ui:UiIcon Glyph="Log" />
+            <TextBlock Text="Run Log" VerticalAlignment="Center" />
+          </StackPanel>
+        </TabItem.Header>
         <Grid RowDefinitions="Auto,Auto,Auto,Auto,*,Auto">
           <ProgressBar x:Name="HistoryProgress" Height="4" MinHeight="4"
                        HorizontalAlignment="Stretch" IsVisible="False"
-                       Background="#DCE8ED" Foreground="#007F83"
+                       Background="#384453" Foreground="#719DD0"
                        AutomationProperties.Name="Run history loading progress" />
-          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" Margin="4,12,4,10">
+          <Grid Grid.Row="1" ColumnDefinitions="*,Auto" ColumnSpacing="10" Margin="4,12,4,10">
             <StackPanel Spacing="4">
               <TextBlock x:Name="RunStartedText" />
               <TextBlock x:Name="RunFinishedText" />
-              <TextBlock x:Name="RunDescription" Foreground="#526179" TextWrapping="Wrap" />
+              <TextBlock x:Name="RunDescription" Foreground="#9BA8B8" TextWrapping="Wrap" />
             </StackPanel>
-            <Button x:Name="CurrentRunButton" Grid.Column="1" Content="Go to current run"
-                    Click="ShowCurrentRun" IsVisible="False" VerticalAlignment="Top" />
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Top">
+              <ui:IconButton x:Name="RunScanButton" Glyph="Play" Label="Run Scan" Click="RunScan" IsEnabled="False" />
+              <ui:IconButton x:Name="RunEvaluationButton" Glyph="Evaluate" Label="Run Evaluation"
+                             Click="RunEvaluation" IsEnabled="False" />
+              <ui:IconButton x:Name="CurrentRunButton" Glyph="Current" Label="Go to current run"
+                             Click="ShowCurrentRun" IsVisible="False" />
+              <ui:IconButton Glyph="Reset" Label="Reset order" Click="ResetRunLogOrder" />
+            </StackPanel>
           </Grid>
-          <Grid Grid.Row="2" ColumnDefinitions="116,94,100,*" Background="#E9EFF6" Margin="4,0">
+          <Grid Grid.Row="2" ColumnDefinitions="116,94,100,*" Background="#282F39" Margin="4,0">
             <Button x:Name="TimeHeader" Tag="Time" Content="Time (ET)" Click="SortRunLog" />
             <Button x:Name="StageHeader" Grid.Column="1" Tag="Stage" Content="Stage" Click="SortRunLog" />
             <Button x:Name="SourceHeader" Grid.Column="2" Tag="Source" Content="Source" Click="SortRunLog" />
@@ -79,18 +93,9 @@
               </Style>
             </Grid.Styles>
           </Grid>
-          <StackPanel Grid.Row="3" Margin="4,6" Spacing="4">
-            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-              <WrapPanel Orientation="Horizontal">
-                <Button x:Name="RunScanButton" Content="Run Scan" Click="RunScan" IsEnabled="False" Margin="0,0,6,0" />
-                <Button x:Name="RunEvaluationButton" Content="Run Evaluation" Click="RunEvaluation" IsEnabled="False" />
-              </WrapPanel>
-              <Button Grid.Column="1" Content="Reset order" Click="ResetRunLogOrder" />
-            </Grid>
-            <TextBlock x:Name="RunCommandStatus" IsVisible="False" TextWrapping="Wrap" Foreground="#526179"
-                       AutomationProperties.LiveSetting="Polite" />
-          </StackPanel>
-          <ListBox x:Name="RunLogRows" Grid.Row="4" Background="White" Margin="4,0"
+          <TextBlock x:Name="RunCommandStatus" Grid.Row="3" Margin="4,5" IsVisible="False"
+                     TextWrapping="Wrap" Foreground="#9BA8B8" AutomationProperties.LiveSetting="Polite" />
+          <ListBox x:Name="RunLogRows" Grid.Row="4" Background="#1B1F25" Margin="4,0"
                    AutomationProperties.Name="Run log messages"
                    SelectionChanged="SelectLogRow" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
             <ListBox.Styles>
@@ -123,34 +128,58 @@
                    AutomationProperties.Name="Selected log message" />
         </Grid>
       </TabItem>
-      <TabItem Header="Watchlist">
+      <TabItem AutomationProperties.Name="Watchlist">
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <ui:UiIcon Glyph="Watchlist" />
+            <TextBlock Text="Watchlist" VerticalAlignment="Center" />
+          </StackPanel>
+        </TabItem.Header>
         <reports:ReportView x:Name="WatchlistReport" />
       </TabItem>
-      <TabItem Header="Scan">
+      <TabItem AutomationProperties.Name="Scan">
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <ui:UiIcon Glyph="Scan" />
+            <TextBlock Text="Scan" VerticalAlignment="Center" />
+          </StackPanel>
+        </TabItem.Header>
         <reports:ReportView x:Name="ScanReport" />
       </TabItem>
-      <TabItem Header="Evaluation Dataset">
+      <TabItem AutomationProperties.Name="Evaluation Dataset">
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <ui:UiIcon Glyph="Dataset" />
+            <TextBlock Text="Evaluation Dataset" VerticalAlignment="Center" />
+          </StackPanel>
+        </TabItem.Header>
         <reports:ReportView x:Name="EvaluationReport" />
       </TabItem>
-      <TabItem x:Name="ChartTab">
+      <TabItem x:Name="ChartTab" AutomationProperties.Name="Chart">
         <TabItem.Header>
           <StackPanel Orientation="Horizontal" Spacing="6">
             <charts:ChartActivity x:Name="ChartHeaderActivity" Width="16" Height="16" IsVisible="False" />
+            <ui:UiIcon Glyph="Chart" />
             <TextBlock Text="Chart" VerticalAlignment="Center" />
           </StackPanel>
         </TabItem.Header>
         <charts:ChartView x:Name="TickerChart" />
       </TabItem>
-      <TabItem x:Name="AgentTerminalTab" Header="Agent Terminal">
+      <TabItem x:Name="AgentTerminalTab" AutomationProperties.Name="Agent Terminal">
+        <TabItem.Header>
+          <StackPanel Orientation="Horizontal" Spacing="7">
+            <ui:UiIcon Glyph="Terminal" />
+            <TextBlock Text="Agent Terminal" VerticalAlignment="Center" />
+          </StackPanel>
+        </TabItem.Header>
         <agent:AgentTerminalView x:Name="AgentTerminalPanel" />
       </TabItem>
-      <TabItem x:Name="SettingsTab">
+      <TabItem x:Name="SettingsTab" AutomationProperties.Name="Settings">
         <TabItem.Header>
           <StackPanel Orientation="Horizontal" Spacing="8">
+            <ui:UiIcon Glyph="Settings" />
             <TextBlock Text="Settings" VerticalAlignment="Center" />
-            <Button Content="×" Click="CloseSettings" Padding="6,1"
-                    AutomationProperties.Name="Close settings"
-                    ToolTip.Tip="Close settings" />
+            <ui:IconButton Glyph="Close" Label="Close settings" Click="CloseSettings" Padding="6,1" />
           </StackPanel>
         </TabItem.Header>
         <ScrollViewer>
@@ -159,11 +188,11 @@
             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
               <TextBox x:Name="DataFolderInput" MinWidth="280" IsReadOnly="True"
                        AutomationProperties.Name="Data Folder" />
-              <Button Grid.Column="1" Content="Browse…" Click="BrowseForDataFolder"
+              <ui:IconButton Grid.Column="1" Glyph="Folder" Label="Browse…" Click="BrowseForDataFolder"
                       VerticalAlignment="Stretch" />
             </Grid>
-            <Button Content="Save" Click="SaveDataFolder" HorizontalAlignment="Left" />
-            <TextBlock x:Name="SettingsStatus" TextWrapping="Wrap" Foreground="#526179"
+            <ui:IconButton Glyph="Save" Label="Save" Click="SaveDataFolder" HorizontalAlignment="Left" />
+            <TextBlock x:Name="SettingsStatus" TextWrapping="Wrap" Foreground="#9BA8B8"
                        AutomationProperties.LiveSetting="Polite" />
             <settings:ScannerSettingsView x:Name="ScannerSettings" />
           </StackPanel>

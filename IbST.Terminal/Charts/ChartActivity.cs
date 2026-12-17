@@ -2,13 +2,14 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace IbST.Terminal.Charts;
 
 public sealed class ChartActivity : Control
 {
-    private static readonly IPen Track = new Pen(Brush.Parse("#CBD5E1"), 2);
-    private static readonly IPen Stroke = new Pen(Brush.Parse("#007F85"), 2);
+    private static readonly IPen Track = new Pen(Brush.Parse("#425263"), 2);
+    private static readonly IPen Stroke = new Pen(Brush.Parse("#80AAD8"), 2);
     private readonly DispatcherTimer _timer;
     private double _angle;
 
@@ -25,10 +26,23 @@ public sealed class ChartActivity : Control
     internal void Show(bool busy)
     {
         IsVisible = busy;
-        if (busy)
+        if (busy && this.IsAttachedToVisualTree())
             _timer.Start();
         else
             _timer.Stop();
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (IsVisible)
+            _timer.Start();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _timer.Stop();
+        base.OnDetachedFromVisualTree(e);
     }
 
     public override void Render(DrawingContext context)

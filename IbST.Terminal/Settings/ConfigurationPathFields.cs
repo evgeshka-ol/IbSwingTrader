@@ -1,3 +1,4 @@
+using IbST.Terminal.Presentation;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Platform.Storage;
@@ -22,7 +23,7 @@ internal sealed class ConfigurationPathFields(string cliDirectory, Func<string> 
         var input = new TextBox { Text = value, IsReadOnly = true };
         AutomationProperties.SetName(input, name);
         ToolTip.SetTip(input, root ? "Relative to the CLI executable folder" : "Relative to Data Root");
-        var browse = new Button { Content = "Browse…" };
+        var browse = new IconButton { Glyph = "Folder", Label = "Browse…" };
         AutomationProperties.SetName(browse, $"Browse for {name}");
         var status = new TextBlock { TextWrapping = Avalonia.Media.TextWrapping.Wrap, IsVisible = false };
         var buttons = new WrapPanel { Children = { browse } };
@@ -30,7 +31,7 @@ internal sealed class ConfigurationPathFields(string cliDirectory, Func<string> 
 
         if (output)
         {
-            var chooseName = new Button { Content = "New file…", Margin = new Avalonia.Thickness(6, 0, 0, 0) };
+            var chooseName = new IconButton { Glyph = "NewFile", Label = "New file…", Margin = new Avalonia.Thickness(6, 0, 0, 0) };
             AutomationProperties.SetName(chooseName, $"Choose a new file for {name}");
             chooseName.Click += async (_, _) => await Pick(newFile: true);
             buttons.Children.Add(chooseName);
@@ -38,7 +39,7 @@ internal sealed class ConfigurationPathFields(string cliDirectory, Func<string> 
 
         if (optional)
         {
-            var clear = new Button { Content = "Clear", Margin = new Avalonia.Thickness(6, 0, 0, 0) };
+            var clear = new IconButton { Glyph = "Close", Label = "Clear", Margin = new Avalonia.Thickness(6, 0, 0, 0) };
             AutomationProperties.SetName(clear, $"Clear {name}");
             clear.Click += (_, _) =>
             {

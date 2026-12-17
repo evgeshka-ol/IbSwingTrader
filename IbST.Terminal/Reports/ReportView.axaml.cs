@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Data;
 using Avalonia.Input;
+using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -39,6 +40,12 @@ public sealed partial class ReportView : UserControl
     private int _visibleCount;
     private bool _changingColumns;
     private bool _saveQueued;
+    private DataGridCell? _selectedCell;
+    private ReportRow? _selectedRow;
+    private int _selectedColumn;
+    private DataGridColumnHeader? _hoveredHeader;
+    private double _hoveredHeaderWidth;
+    private string? _hoveredHeaderText;
 
     internal event Action<ChartRequest>? ChartRequested;
 
@@ -49,20 +56,81 @@ public sealed partial class ReportView : UserControl
         ReportGrid.ColumnDisplayIndexChanged += (_, _) => QueueLayoutSave();
         ReportGrid.AddHandler(PointerPressedEvent, FitColumn, RoutingStrategies.Tunnel);
         ReportGrid.AddHandler(PointerReleasedEvent, CaptureResize, RoutingStrategies.Bubble, handledEventsToo: true);
-        ReportGrid.AddHandler(TappedEvent, OpenChart, RoutingStrategies.Bubble, handledEventsToo: true);
+        ReportGrid.CellPointerPressed += SelectReportCell;
+        ReportGrid.AddHandler(KeyDownEvent, CopyReportCell, RoutingStrategies.Tunnel);
+        ReportGrid.AddHandler(PointerMovedEvent, ShowTruncatedHeader, RoutingStrategies.Tunnel);
     }
 
-    private void OpenChart(object? sender, TappedEventArgs e)
+    private void SelectReportCell(object? sender, DataGridCellPointerPressedEventArgs e)
     {
-        if (_dataFolder is not { } folder || e.Source is not Visual source)
-            return;
-        var rowControl = source.FindAncestorOfType<DataGridRow>(includeSelf: true);
-        if (rowControl?.DataContext is not ReportRow row || (_snapshot?.Columns ?? _preview?.Columns) is not { } columns)
+        if (!e.PointerPressedEventArgs.GetCurrentPoint(ReportGrid).Properties.IsLeftButtonPressed ||
+            e.Row.DataContext is not ReportRow row || !_columns.TryGetValue(e.Column, out var presentation))
             return;
 
-        var record = new ReportRecord(columns, row.Fields);
-        if (record["Ticker"].Length > 0)
-            ChartRequested?.Invoke(new ChartRequest(folder, _kind, _archiveDate is not null, record));
+        ClearReportCell();
+        _selectedCell = e.Cell;
+        _selectedRow = row;
+        _selectedColumn = presentation.Index;
+        e.Cell.Classes.Add("picked");
+        e.Cell.DataContextChanged += SelectedCellRecycled;
+
+        if (e.PointerPressedEventArgs.ClickCount == 2 && _dataFolder is { } folder &&
+            (_snapshot?.Columns ?? _preview?.Columns) is { } columns)
+        {
+            var record = new ReportRecord(columns, row.Fields);
+            if (record["Ticker"].Length > 0)
+                ChartRequested?.Invoke(new ChartRequest(folder, _kind, _archiveDate is not null, record));
+        }
+    }
+
+    private async void CopyReportCell(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.C || e.KeyModifiers != KeyModifiers.Control ||
+            _selectedRow is not { } row || TopLevel.GetTopLevel(this)?.Clipboard is not { } clipboard)
+            return;
+
+        e.Handled = true;
+        try
+        {
+            await clipboard.SetTextAsync(row[_selectedColumn]);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.Runtime.InteropServices.COMException)
+        {
+            ReportStatus.Text = $"Could not copy the cell. {ex.Message}";
+        }
+    }
+
+    private void SelectedCellRecycled(object? sender, EventArgs e) => ClearReportCell();
+
+    private void ClearReportCell()
+    {
+        if (_selectedCell is { } cell)
+        {
+            cell.DataContextChanged -= SelectedCellRecycled;
+            cell.Classes.Remove("picked");
+        }
+        _selectedCell = null;
+        _selectedRow = null;
+    }
+
+    private void ShowTruncatedHeader(object? sender, PointerEventArgs e)
+    {
+        if (HeaderFromEvent(e) is not { Content: TextBlock label } header)
+            return;
+
+        var typeface = new Typeface(label.FontFamily, label.FontStyle, label.FontWeight, label.FontStretch);
+        var visibleWidth = Math.Min(label.Bounds.Width, Math.Max(0, header.Bounds.Width - header.Padding.Left - header.Padding.Right));
+        var title = label.Text ?? "";
+        if (ReferenceEquals(header, _hoveredHeader) && visibleWidth == _hoveredHeaderWidth && title == _hoveredHeaderText)
+            return;
+
+        _hoveredHeader = header;
+        _hoveredHeaderWidth = visibleWidth;
+        _hoveredHeaderText = title;
+        var clipped = TextWidth(title, typeface, label.FontSize) > visibleWidth + 0.5;
+        var tip = clipped ? _columns.Values.FirstOrDefault(column => ReferenceEquals(column.Header, label))?.Name : null;
+        if (!Equals(ToolTip.GetTip(header), tip))
+            ToolTip.SetTip(header, tip);
     }
 
     internal void Activate(string? dataFolder, ReportKind kind)
@@ -103,6 +171,7 @@ public sealed partial class ReportView : UserControl
 
     private void Reset(string? dataFolder, ReportKind kind)
     {
+        ClearReportCell();
         _dataFolder = dataFolder;
         _kind = kind;
         ResetArchives();
@@ -120,6 +189,7 @@ public sealed partial class ReportView : UserControl
         {
             ReportGrid.ItemsSource = null;
             ReportGrid.FrozenColumnCount = 0;
+            ClearReportCell();
             ReportGrid.Columns.Clear();
             _columns.Clear();
         }
@@ -278,6 +348,7 @@ public sealed partial class ReportView : UserControl
         {
             ReportGrid.ItemsSource = null;
             ReportGrid.FrozenColumnCount = 0;
+            ClearReportCell();
             ReportGrid.Columns.Clear();
             _columns.Clear();
             var positions = headers.Select((name, index) => (name, index))
@@ -437,11 +508,14 @@ public sealed partial class ReportView : UserControl
         var column = _columns.Keys.FirstOrDefault(candidate => ReferenceEquals(candidate.Header, header.Content));
         if (column is null)
             return;
+        const int gripWidth = 9;
         var x = e.GetPosition(header).X;
-        if (x <= 6)
+        if (x < header.Bounds.Width - gripWidth)
+        {
+            if (x > gripWidth)
+                return;
             column = _columns.Keys.FirstOrDefault(candidate => candidate.DisplayIndex == column.DisplayIndex - 1);
-        else if (x < header.Bounds.Width - 6)
-            return;
+        }
         if (column is not DataGridTextColumn textColumn || !_columns.TryGetValue(column, out var presentation))
             return;
 

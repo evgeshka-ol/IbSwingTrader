@@ -1,3 +1,4 @@
+using IbST.Terminal.Presentation;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
@@ -212,7 +213,7 @@ public sealed partial class ScannerSettingsView : UserControl
     {
         var input = new TextBox { Text = text, Width = 70, PlaceholderText = "HH:mm", MaxLength = 5 };
         Avalonia.Automation.AutomationProperties.SetName(input, "Exchange time (HH:mm)");
-        var remove = new Button { Content = "×", Padding = new Thickness(8, 4) };
+        var remove = new IconButton { Glyph = "Close", Label = "Remove slot", Padding = new Thickness(8, 4) };
         Avalonia.Automation.AutomationProperties.SetName(remove, "Remove slot");
         var control = new StackPanel
         {
@@ -249,7 +250,9 @@ public sealed partial class ScannerSettingsView : UserControl
         ScheduleFields.IsEnabled = SaveScheduleButton.IsEnabled = _canEditTask && !_savingSchedule;
         ReloadScheduleButton.IsEnabled = !_savingSchedule;
         AddSlotButton.IsEnabled = _slots.Count < 12;
-        SaveScheduleButton.Content = _slots.Count == 0 && _task?.Enabled == true ? "Disable schedule" : "Apply schedule";
+        var disables = _slots.Count == 0 && _task?.Enabled == true;
+        SaveScheduleButton.Label = disables ? "Disable schedule" : "Apply schedule";
+        SaveScheduleButton.Glyph = disables ? "Stop" : "Save";
     }
 
     private async void SaveSchedule(object? sender, RoutedEventArgs e)
