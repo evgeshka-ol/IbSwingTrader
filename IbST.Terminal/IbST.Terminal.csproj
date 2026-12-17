@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>IbST.Terminal</AssemblyName>
+    <ApplicationIcon>Assets/Terminal.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -31,6 +32,10 @@
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="../tools/Invoke-ScheduledScanner.ps1" Link="Scheduler/Invoke-ScheduledScanner.ps1"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets/Terminal.png" />
   </ItemGroup>
 
   <ItemGroup>

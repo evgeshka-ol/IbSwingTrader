@@ -7,6 +7,7 @@
         xmlns:reports="using:IbST.Terminal.Reports"
         x:Class="IbST.Terminal.MainWindow"
         Title="IbST Terminal"
+        Icon="avares://IbST.Terminal/Assets/Terminal.png"
         Width="1200" Height="760"
         MinWidth="780" MinHeight="480"
         WindowStartupLocation="CenterScreen"
