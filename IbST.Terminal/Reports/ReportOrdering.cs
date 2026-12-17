@@ -1,4 +1,5 @@
 using IbST.Terminal.RunHistory;
+using IbST.Terminal.Settings;
 using System.Globalization;
 using System.Text.Json;
 
@@ -15,19 +16,19 @@ internal static class ReportOrdering
         if (kind != ReportKind.Evaluation)
             return [];
 
-        var settings = ScanSchedule.FindCliSettings(dataFolder);
-        if (settings is null)
-            return [];
-
         try
         {
+            var settings = CliConfiguration.FindSettings(dataFolder);
+            if (settings is null)
+                return [];
+
             using var document = JsonDocument.Parse(File.ReadAllText(settings));
             return document.RootElement.TryGetProperty("BuildEvaluationDataset", out var section) &&
                 section.TryGetProperty("SortColumns", out var columns)
                 ? columns.Deserialize<ReportSort[]>() ?? []
                 : [];
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        catch (Exception ex) when (ScheduleHistory.IsReadError(ex))
         {
             return [];
         }

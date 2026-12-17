@@ -7,7 +7,7 @@ namespace IbST.Terminal;
 internal sealed record ReportLayout(string[] ColumnOrder, Dictionary<string, double> ColumnWidths);
 
 internal sealed record WorkspacePreferences(double Width, double Height,
-    Dictionary<string, ReportLayout>? Reports = null);
+    Dictionary<string, ReportLayout>? Reports = null, string? CliExecutable = null);
 
 internal sealed class WorkspaceSettingsStore
 {
@@ -45,7 +45,10 @@ internal sealed class WorkspaceSettingsStore
     }
 
     public void SaveWorkspace(string dataFolder, WorkspacePreferences preferences) =>
-        UpdateWorkspace(dataFolder, existing => preferences with { Reports = existing.Reports });
+        UpdateWorkspace(dataFolder, existing => preferences with { Reports = existing.Reports, CliExecutable = existing.CliExecutable });
+
+    public void SaveCliExecutable(string dataFolder, string executable) =>
+        UpdateWorkspace(dataFolder, existing => existing with { CliExecutable = executable });
 
     public void SaveReportLayout(string dataFolder, string report, ReportLayout layout) =>
         UpdateWorkspace(dataFolder, preferences =>
@@ -122,7 +125,7 @@ internal sealed class WorkspaceSettingsStore
         }
     }
 
-    private static void WriteAtomically(string path, string content)
+    internal static void WriteAtomically(string path, string content)
     {
         var temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
         try

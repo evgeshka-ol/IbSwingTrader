@@ -18,15 +18,18 @@ internal sealed record RunEntry(string Key, string Command, string? Origin, Date
 internal sealed class RunCatalog(string dataFolder)
 {
     private readonly Dictionary<string, Probe> _probes = new(StringComparer.OrdinalIgnoreCase);
-    private ScanSchedule? _schedule;
+    private ScanSchedule[] _schedule = [];
     private DateTimeOffset _nextScheduleRead;
+    private int _scheduleChanged;
+
+    public void InvalidateSchedule() => Interlocked.Exchange(ref _scheduleChanged, 1);
 
     public RunEntry[] Read(DateTimeOffset now, CancellationToken cancellation,
         Action<RunHistoryProgress>? reportProgress = null)
     {
         var applicationLogs = Path.Combine(dataFolder, "logs");
         if (reportProgress is null)
-            RefreshSchedule(applicationLogs, now);
+            RefreshSchedule(now);
 
         var scheduledFolders = ScheduledFolders(applicationLogs);
         var statusPaths = scheduledFolders.SelectMany(dir => Enumerate(dir, "*.status.log"));
@@ -59,7 +62,7 @@ internal sealed class RunCatalog(string dataFolder)
                     Publish(index + 1);
             }
 
-            RefreshSchedule(applicationLogs, now);
+            RefreshSchedule(now);
             var additional = ScheduledFolders(applicationLogs).Except(scheduledFolders, StringComparer.OrdinalIgnoreCase)
                 .ToArray();
             status.AddRange(ReadProbes(additional.SelectMany(dir => Enumerate(dir, "*.status.log")), cancellation));
@@ -79,23 +82,22 @@ internal sealed class RunCatalog(string dataFolder)
         return BuildEntries(unified, legacy, status, now, scheduledFolders);
     }
 
-    private void RefreshSchedule(string applicationLogs, DateTimeOffset now)
+    private void RefreshSchedule(DateTimeOffset now)
     {
-        if (now < _nextScheduleRead)
+        if (Interlocked.Exchange(ref _scheduleChanged, 0) == 0 && now < _nextScheduleRead)
             return;
-        _schedule = ScanSchedule.Read(applicationLogs);
+        _schedule = ScheduleHistory.ForCatalog(dataFolder);
         _nextScheduleRead = now.AddMinutes(1);
     }
 
     private string[] ScheduledFolders(string applicationLogs) =>
-        new[] { Path.Combine(applicationLogs, "scheduled-scans"), _schedule?.LogsFolder }
-            .OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        _schedule.Select(version => version.LogsFolder).Prepend(Path.Combine(applicationLogs, "scheduled-scans")).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     private RunEntry[] BuildEntries(List<Probe> unified, List<Probe> legacyProbes, List<Probe> status,
         DateTimeOffset now, string[]? scheduledFolders = null)
     {
         using var activeProcesses = new ActiveProcesses();
-        var schedule = scheduledFolders is null ? null : _schedule;
+        var schedule = scheduledFolders is null ? [] : _schedule;
         var legacy = legacyProbes.Where(item => !item.Excluded && item.First is not null).ToList();
         var runs = unified.Select(item => ToRun(item, activeProcesses, now)).OfType<RunEntry>().ToList();
         foreach (var journal in status)
@@ -104,7 +106,7 @@ internal sealed class RunCatalog(string dataFolder)
         foreach (var journal in legacy)
         {
             var command = journal.Command;
-            var slot = journal.First is { } first ? schedule?.FindSlot(first) : null;
+            var slot = journal.First is { } first ? schedule.Select(version => version.FindSlot(first)).FirstOrDefault(slot => slot.HasValue) : null;
             var inferred = command is null && slot is not null;
             if (inferred)
                 command = "get-candidates";
@@ -117,7 +119,7 @@ internal sealed class RunCatalog(string dataFolder)
                 [new LogFile(journal.Path, "CLI")], inferred ? "Command inferred from the scheduled window." : null));
         }
 
-        if (schedule is not null && scheduledFolders is not null)
+        if (schedule.Length > 0 && scheduledFolders is not null)
         {
             var observed = runs.Where(run => run.Slot.HasValue).Select(run => run.Slot!.Value).ToHashSet();
             // The slot claim proves the wrapper reached its start path even if the journal is unavailable.
@@ -126,7 +128,7 @@ internal sealed class RunCatalog(string dataFolder)
                 if (ReadSlot(Path.GetFileNameWithoutExtension(path)) is { } claimed)
                     observed.Add(claimed);
 
-            foreach (var slot in schedule.ElapsedSlots(now).Where(slot => !observed.Contains(slot)))
+            foreach (var slot in schedule.SelectMany(version => version.ElapsedSlots(now)).Where(observed.Add))
                 runs.Add(new RunEntry($"missed:{slot:O}", "get-candidates", "Scheduled", slot,
                     null, null, "Missed", null, []));
         }

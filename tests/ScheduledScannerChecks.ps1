@@ -129,7 +129,55 @@ exit $LASTEXITCODE
             }
         }
     }
-    Write-Host 'Passed exchange-time/DST decisions, UTC trigger candidates, host-zone independence, 8 mocked runner scenarios, slot deduplication and PowerShell syntax checks.'
+    # Exercise the terminal's registrar arguments with task cmdlets replaced in this scope.
+    & {
+        $global:ibstMockRegistration = $null
+        $global:ibstMockDisabled = $null
+        function New-ScheduledTaskTrigger { param([switch]$Daily, [datetime]$At) [pscustomobject]@{ StartBoundary = '' } }
+        function New-ScheduledTaskAction {
+            param($Execute, $Argument, $WorkingDirectory)
+            [pscustomobject]@{ Execute = $Execute; Argument = $Argument; WorkingDirectory = $WorkingDirectory }
+        }
+        function New-ScheduledTaskPrincipal { param($UserId, $LogonType, $RunLevel) return $UserId }
+        function New-ScheduledTaskSettingsSet {
+            param($MultipleInstances, $ExecutionTimeLimit, [switch]$AllowStartIfOnBatteries,
+                [switch]$DontStopIfGoingOnBatteries, [switch]$WakeToRun)
+            [pscustomobject]@{ WakeToRun = $WakeToRun.IsPresent }
+        }
+        function Register-ScheduledTask {
+            param($TaskName, $Action, $Trigger, $Principal, $Settings, $Description, [switch]$Force)
+            $global:ibstMockRegistration = @{ Name = $TaskName; Action = $Action; Trigger = $Trigger; Settings = $Settings }
+        }
+        function Get-ScheduledTaskInfo { param($TaskName, $ErrorAction) }
+        function Disable-ScheduledTask { param($TaskName, $TaskPath) $global:ibstMockDisabled = "$TaskPath$TaskName" }
+        $fake = Join-Path $directory 'ibst-test-mock-only'
+        [IO.Directory]::CreateDirectory($fake) | Out-Null
+        $exe = Join-Path $fake 'IbSwingTrader.exe'
+        [IO.File]::WriteAllText($exe, '')
+        [IO.File]::WriteAllText((Join-Path $fake 'agentsettings.json'), '{}')
+        $name = "IbSwingTrader-Mocked-$([guid]::NewGuid().ToString('N'))"
+        $arguments = @{
+            TaskName = $name; ExePath = $exe; LogDirectory = (Join-Path $fake 'logs')
+            AtExchangeCsv = '04:30,16:30'; ExchangeDaysCsv = 'Monday,Friday'; WakeComputer = $true
+            MorningStartExchange = '04:20'; MorningEndExchange = '09:30'; SkipMorningEvaluation = $true
+        }
+        & $register @arguments | Out-Null
+        if ($global:ibstMockRegistration.Name -ne $name -or $global:ibstMockRegistration.Trigger.Count -ne 4 -or
+            -not $global:ibstMockRegistration.Settings.WakeToRun) {
+            throw "Unexpected mock registration: name=$($global:ibstMockRegistration.Name), triggers=$($global:ibstMockRegistration.Trigger.Count), wake=$($global:ibstMockRegistration.Settings.WakeToRun)."
+        }
+        $action = $global:ibstMockRegistration.Action.Argument
+        foreach ($expected in @('-AtExchangeCsv "04:30,16:30"', '-ExchangeDaysCsv "Monday,Friday"',
+            '-MorningStartExchange "04:20"', '-MorningEndExchange "09:30"', '-SkipMorningEvaluation',
+            '-ScheduleRegisteredUtc ')) {
+            if (-not $action.Contains($expected)) { throw "Missing registrar argument: $expected" }
+        }
+        & $register -TaskName $name -DisableSchedule -WhatIf | Out-Null
+        if ($global:ibstMockDisabled) { throw 'WhatIf must leave the Windows task enabled.' }
+        & $register -TaskName $name -DisableSchedule | Out-Null
+        if ($global:ibstMockDisabled -ne ('\' + $name)) { throw 'Removing all slots must disable only the requested task.' }
+    }
+    Write-Host 'Passed exchange-time/DST decisions, UTC trigger candidates, host-zone independence, 8 mocked runner scenarios, slot deduplication, mocked registration/disable, and PowerShell syntax checks.'
 } finally {
     Remove-Item -LiteralPath $directory -Recurse -Force
 }

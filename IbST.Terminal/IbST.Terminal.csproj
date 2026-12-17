@@ -17,9 +17,20 @@
     <Compile Include="../IbSwingTrader/Domain/Settings/RecentSeriesWindow.cs" Link="Market/RecentSeriesWindow.cs" />
     <Compile Include="../IbSwingTrader/Abstractions/Dataset/IFeatureEngine.cs" Link="Market/IFeatureEngine.cs" />
     <Compile Include="../IbSwingTrader/Application/Dataset/FeatureEngine.cs" Link="Market/FeatureEngine.cs" />
+    <Compile Include="../IbSwingTrader/Domain/Settings/*.cs" Exclude="../IbSwingTrader/Domain/Settings/RecentSeriesWindow.cs"
+             Link="Settings/Model/%(Filename)%(Extension)" />
+    <Compile Include="../IbSwingTrader/Domain/Market/MarketSettings.cs" Link="Settings/Model/MarketSettings.cs" />
+    <Compile Include="../IbSwingTrader/Domain/Market/TwsSettings.cs" Link="Settings/Model/TwsSettings.cs" />
     <Using Include="IbSwingTrader.Domain.Market" />
     <Using Include="IbSwingTrader.Domain.Dataset" />
     <Using Include="IbSwingTrader.Abstractions.Dataset" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="../tools/Register-ScannerSchedule.ps1" Link="Scheduler/Register-ScannerSchedule.ps1"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="../tools/Invoke-ScheduledScanner.ps1" Link="Scheduler/Invoke-ScheduledScanner.ps1"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>
