@@ -27,11 +27,14 @@ internal sealed partial class ConfigurationForm
     private readonly JsonObject _document;
     private JsonObject _original;
 
-    internal ConfigurationForm(string contents)
+    private readonly ConfigurationPathFields _pathFields;
+
+    internal ConfigurationForm(string contents, string cliDirectory)
     {
         _document = JsonNode.Parse(contents) as JsonObject ??
             throw new JsonException("The settings must be a JSON object.");
         _original = (JsonObject)_document.DeepClone();
+        _pathFields = new ConfigurationPathFields(cliDirectory, CurrentDataRoot);
 
         AgentSettings effective;
         try
@@ -54,7 +57,17 @@ internal sealed partial class ConfigurationForm
 
     internal void MarkSaved() => _original = (JsonObject)_document.DeepClone();
 
-    private static StackPanel ObjectFields(JsonObject data, JsonObject? defaults, Type? type, Action changed)
+    private string CurrentDataRoot()
+    {
+        static JsonNode? Find(JsonObject? parent, string key) => parent?
+            .FirstOrDefault(pair => pair.Key.Equals(key, StringComparison.OrdinalIgnoreCase)).Value;
+
+        var value = Find(Find(_document, nameof(AgentSettings.Paths)) as JsonObject, nameof(PathSettings.DataRoot));
+        return value is JsonValue scalar && scalar.TryGetValue<string>(out var path)
+            ? path : new PathSettings().DataRoot;
+    }
+
+    private StackPanel ObjectFields(JsonObject data, JsonObject? defaults, Type? type, Action changed)
     {
         var panel = new StackPanel { Spacing = 6 };
         var properties = type?.GetProperties(BindingFlags.Instance | BindingFlags.Public) ?? [];
@@ -72,15 +85,35 @@ internal sealed partial class ConfigurationForm
             var fallback = defaults?[defaultName];
             var present = data.TryGetPropertyValue(name, out var saved);
             var original = present ? saved : fallback;
-            var label = PropertyLabel(name);
+            var label = PropertyLabel(defaultName);
+            if (property?.PropertyType == typeof(MarketSessionsSettings))
+            {
+                var content = Deferred(() =>
+                {
+                    var values = defaults?[defaultName] as JsonObject;
+                    var ordered = new JsonObject();
+                    if (original is JsonObject configured)
+                        foreach (var (key, value) in configured)
+                            ordered.Add(key, value?.DeepClone());
+                    if (values is not null)
+                        foreach (var (key, value) in values)
+                            if (!ordered.Any(pair => pair.Key.Equals(key, StringComparison.OrdinalIgnoreCase)))
+                                ordered.Add(key, value?.DeepClone());
+                    return ReadOnlySection(ordered);
+                });
+                panel.Children.Add(Section(label, content, name));
+                continue;
+            }
+
             if (property is null && original is null)
             {
                 panel.Children.Add(Field(label, UnknownEmpty(name, value => Set(name, value)), name));
                 continue;
             }
 
-            var editor = ValueEditor(name, saved, original, property?.PropertyType, value => Set(name, value),
-                property?.DeclaringType, fallback);
+            var editor = _pathFields.Create(defaultName, property?.DeclaringType, DisplayValue(original),
+                path => Set(name, JsonValue.Create(path))) ??
+                ValueEditor(defaultName, saved, original, property?.PropertyType, value => Set(name, value), fallback);
             panel.Children.Add(IsGroup(original, property?.PropertyType) ? Section(label, editor, name) : Field(label, editor, name));
         }
 
@@ -94,8 +127,8 @@ internal sealed partial class ConfigurationForm
         }
     }
 
-    private static Control ValueEditor(string name, JsonNode? saved, JsonNode? visible, Type? declaredType,
-        Action<JsonNode?> write, Type? owner = null, JsonNode? fallback = null)
+    private Control ValueEditor(string name, JsonNode? saved, JsonNode? visible, Type? declaredType,
+        Action<JsonNode?> write, JsonNode? fallback = null)
     {
         var type = declaredType is null ? null : Nullable.GetUnderlyingType(declaredType) ?? declaredType;
         var kind = visible?.GetValueKind();
@@ -112,7 +145,7 @@ internal sealed partial class ConfigurationForm
             return Deferred(() =>
             {
                 var data = saved as JsonArray ?? visible?.DeepClone() as JsonArray ?? new JsonArray();
-                return ArrayFields(data, itemType, () => write(data));
+                return ArrayFields(name, data, itemType, () => write(data));
             });
 
         if (IsModelObject(type) || (type is null && kind == JsonValueKind.Object))
@@ -128,27 +161,82 @@ internal sealed partial class ConfigurationForm
             return BooleanEditor(name, visible, write);
         if (IsNumber(type) || (type is null && kind == JsonValueKind.Number))
             return NumberEditor(name, visible, declaredType, write);
-        if (name == "Date" && (owner == typeof(MarketHolidaySettings) || owner == typeof(EarlyCloseSettings)))
-            return DateEditor(name, visible, write);
-
-        var clock = (owner == typeof(SessionWindowSettings) && name is "Start" or "End") ||
-            (owner == typeof(EarlyCloseSettings) && name == "CloseTime");
-        if (clock)
-            return TimeEditor(name, visible, write);
-
         if (type == typeof(DateTime))
             return DateTimeEditor(name, visible, write);
 
         return TextEditor(name, visible, write);
     }
 
-    private static Control ArrayFields(JsonArray data, Type? itemType, Action changed)
+    private static Control ReadOnlySection(JsonObject data)
+    {
+        var panel = new StackPanel { Spacing = 6 };
+        foreach (var (name, value) in data)
+        {
+            var label = PropertyLabel(name);
+            switch (value)
+            {
+                case JsonObject nested:
+                    panel.Children.Add(Section(label, Deferred(() => ReadOnlySection(nested)), name));
+                    break;
+                case JsonArray days when name.Equals(nameof(MarketSessionsSettings.TradingDays), StringComparison.OrdinalIgnoreCase):
+                    panel.Children.Add(Field(label, ReadOnlyText(days.Count == 0 ? "None configured" :
+                        string.Join(", ", days.Select(TradingDayLabel))), name));
+                    break;
+                case JsonArray array when array.Any(entry => entry is JsonObject):
+                    panel.Children.Add(Section(label, Deferred(() => ReadOnlyRecords(array)), name));
+                    break;
+                default:
+                    panel.Children.Add(Field(label, ReadOnlyText(value), name));
+                    break;
+            }
+        }
+        return panel;
+    }
+
+    private static string TradingDayLabel(JsonNode? value)
+    {
+        var label = DisplayValue(value);
+        return Enum.TryParse<DayOfWeek>(label, true, out var day) && Enum.IsDefined(day)
+            ? day.ToString() : label;
+    }
+
+    private static Control ReadOnlyRecords(JsonArray data)
+    {
+        var panel = new StackPanel { Spacing = 6 };
+        foreach (var record in data)
+        {
+            var text = record is JsonObject entry
+                ? string.Join(" · ", entry.OrderBy(pair => pair.Key != "Date")
+                    .Select(pair => ReadOnlyValue(pair.Value)).Where(value => value != "—"))
+                : ReadOnlyValue(record);
+            panel.Children.Add(ReadOnlyText(text));
+        }
+        return panel;
+    }
+
+    private static TextBlock ReadOnlyText(JsonNode? value) => ReadOnlyText(ReadOnlyValue(value));
+
+    private static TextBlock ReadOnlyText(string text) => new()
+    {
+        Text = text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center
+    };
+
+    private static string ReadOnlyValue(JsonNode? value) => value switch
+    {
+        JsonArray array => array.Count == 0 ? "None configured" : string.Join(", ", array.Select(ReadOnlyValue)),
+        JsonValue scalar when scalar.TryGetValue<bool>(out var enabled) => enabled ? "On" : "Off",
+        null => "—",
+        _ => DisplayValue(value)
+    };
+
+    private Control ArrayFields(string name, JsonArray data, Type? itemType, Action changed)
     {
         var rows = new StackPanel { Spacing = 6 };
         var items = new StackPanel { Spacing = 6 };
-        var add = new Button { Content = "Add item" };
+        var noun = CollectionNoun(name);
+        var add = new Button { Content = $"Add {noun}" };
         var type = new ComboBox { ItemsSource = ValueTypes, SelectedIndex = 0, MinWidth = 110 };
-        AutomationProperties.SetName(type, "New item type");
+        AutomationProperties.SetName(type, $"New {noun.ToLowerInvariant()} type");
         var tools = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         if (itemType is null)
             tools.Children.Add(type);
@@ -170,12 +258,12 @@ internal sealed partial class ConfigurationForm
         {
             items.Children.Clear();
             if (data.Count == 0)
-                items.Children.Add(new TextBlock { Text = "No items" });
+                items.Children.Add(new TextBlock { Text = $"No {noun.ToLowerInvariant()}s" });
             for (var index = 0; index < data.Count; index++)
             {
                 var position = index;
                 var item = data[index];
-                var label = ItemLabel(item, index);
+                var label = EntryLabel(noun, item, index);
                 void Save(JsonNode? value)
                 {
                     if (!ReferenceEquals(data[position], value))
@@ -194,9 +282,9 @@ internal sealed partial class ConfigurationForm
                 else
                     editor = Field(label, editor, label);
 
-                var up = ItemButton("↑", $"Move item {index + 1} up", index > 0, () => Move(position, position - 1));
-                var down = ItemButton("↓", $"Move item {index + 1} down", index < data.Count - 1, () => Move(position, position + 1));
-                var remove = ItemButton("×", $"Remove item {index + 1}", true, () =>
+                var up = ItemButton("↑", $"Move {noun.ToLowerInvariant()} {index + 1} up", index > 0, () => Move(position, position - 1));
+                var down = ItemButton("↓", $"Move {noun.ToLowerInvariant()} {index + 1} down", index < data.Count - 1, () => Move(position, position + 1));
+                var remove = ItemButton("×", $"Remove {noun.ToLowerInvariant()} {index + 1}", true, () =>
                 {
                     data.RemoveAt(position);
                     changed();
@@ -342,14 +430,6 @@ internal sealed partial class ConfigurationForm
         return number;
     }
 
-    private static Control DateEditor(string name, JsonNode? current, Action<JsonNode?> write)
-    {
-        var calendar = DatePicker(name, DisplayValue(current));
-        calendar.SelectedDateChanged += (_, _) =>
-            write(JsonValue.Create(calendar.SelectedDate?.ToString("yyyy-MM-dd", Invariant) ?? ""));
-        return calendar;
-    }
-
     private static Control DateTimeEditor(string name, JsonNode? current, Action<JsonNode?> write)
     {
         var text = DisplayValue(current);
@@ -393,27 +473,6 @@ internal sealed partial class ConfigurationForm
         return calendar;
     }
 
-    private static Control TimeEditor(string name, JsonNode? current, Action<JsonNode?> write)
-    {
-        var text = DisplayValue(current);
-        var valid = TimeOnly.TryParse(text, Invariant, DateTimeStyles.None, out var time);
-        var seconds = valid && (time.Second != 0 || text.Split(':').Length > 2);
-        var picker = new TimePicker
-        {
-            ClockIdentifier = "24HourClock",
-            SelectedTime = valid ? time.ToTimeSpan() : null,
-            UseSeconds = seconds,
-            HorizontalAlignment = HorizontalAlignment.Left
-        };
-        AutomationProperties.SetName(picker, name);
-        picker.SelectedTimeChanged += (_, _) =>
-        {
-            if (picker.SelectedTime is { } selected)
-                write(JsonValue.Create(TimeOnly.FromTimeSpan(selected).ToString(seconds ? "HH:mm:ss" : "HH:mm", Invariant)));
-        };
-        return picker;
-    }
-
     private static Control TextEditor(string name, JsonNode? current, Action<JsonNode?> write,
         string? hint = null, bool allowNull = false)
     {
@@ -424,7 +483,7 @@ internal sealed partial class ConfigurationForm
         return text;
     }
 
-    private static Control UnknownEmpty(string name, Action<JsonNode?> write)
+    private Control UnknownEmpty(string name, Action<JsonNode?> write)
     {
         var choices = new ComboBox { ItemsSource = ValueTypes[..^1], PlaceholderText = "Unset", MinWidth = 110 };
         AutomationProperties.SetName(choices, $"Value type for {name}");
@@ -481,18 +540,25 @@ internal sealed partial class ConfigurationForm
     private static string DisplayValue(JsonNode? value) =>
         value is JsonValue scalar && scalar.TryGetValue<string>(out var text) ? text : value?.ToJsonString() ?? "";
 
-    private static string ItemLabel(JsonNode? node, int index)
+    private static string CollectionNoun(string name) => name switch
     {
-        if (node is JsonObject entry)
-        {
-            foreach (var key in new[] { "Name", "Code", "Column", "Date" })
-            {
-                var text = DisplayValue(entry[key]);
-                if (!string.IsNullOrWhiteSpace(text))
-                    return text;
-            }
-        }
-        return $"Item {index + 1}";
+        "ScanCodes" => "Code",
+        "SortColumns" or "Columns" => "Column",
+        "AllowedOutcomesToEvaluate" or "CandidateOutcomesToRemove" or "EvaluationOutcomesToRemove" => "Outcome",
+        "DenyList" => "Ticker",
+        "AllowedStockTypeMarkers" => "Marker",
+        "RejectTickersEndingWith" => "Suffix",
+        _ => "Value"
+    };
+
+    private static string EntryLabel(string noun, JsonNode? node, int index)
+    {
+        var label = $"{noun} {index + 1}";
+        if (node is not JsonObject record)
+            return label;
+
+        var title = DisplayValue(record[noun == "Code" ? "Code" : "Column"] ?? record["Name"]);
+        return string.IsNullOrWhiteSpace(title) ? label : $"{label} · {title}";
     }
 
     private static Control Deferred(Func<Control> build) =>

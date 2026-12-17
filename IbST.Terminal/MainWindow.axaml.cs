@@ -137,7 +137,7 @@ public sealed partial class MainWindow : Window
     {
         if (!StorageProvider.CanPickFolder)
         {
-            SettingsStatus.Text = "Folder browsing is unavailable. Enter the path directly.";
+            SettingsStatus.Text = "Folder browsing is unavailable.";
             return;
         }
 
@@ -161,7 +161,7 @@ public sealed partial class MainWindow : Window
             var path = folder.TryGetLocalPath();
             if (path is null)
             {
-                SettingsStatus.Text = "Select a local folder or enter its path directly.";
+                SettingsStatus.Text = "Select a local folder.";
                 return;
             }
 
@@ -181,7 +181,7 @@ public sealed partial class MainWindow : Window
             var path = DataFolderInput.Text?.Trim() ?? string.Empty;
             if (!Directory.Exists(path))
             {
-                SettingsStatus.Text = "Enter the path to an existing data folder.";
+                SettingsStatus.Text = "Browse to an existing data folder.";
                 return;
             }
 

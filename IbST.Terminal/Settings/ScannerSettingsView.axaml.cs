@@ -50,12 +50,18 @@ public sealed partial class ScannerSettingsView : UserControl
     {
         var storage = TopLevel.GetTopLevel(this)?.StorageProvider;
         if (storage?.CanOpen != true)
+        {
+            ConfigurationStatus.Text = "File browsing is unavailable.";
             return;
+        }
 
         try
         {
+            using var start = _executable is { } pathToCli
+                ? await storage.TryGetFolderFromPathAsync(Path.GetDirectoryName(pathToCli)!) : null;
             var results = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
             {
+                SuggestedStartLocation = start,
                 Title = "Select the installed IbSwingTrader CLI",
                 FileTypeFilter = [new FilePickerFileType("Windows executable") { Patterns = ["*.exe"] }]
             });
@@ -64,15 +70,14 @@ public sealed partial class ScannerSettingsView : UserControl
             using var file = results[0];
             if (file.TryGetLocalPath() is { } path)
                 LoadConfiguration(path, remember: true);
+            else
+                ConfigurationStatus.Text = "Select a local CLI executable.";
         }
         catch (Exception ex) when (ScheduleHistory.IsReadError(ex))
         {
             ConfigurationStatus.Text = ex.Message;
         }
     }
-
-    private void LoadExecutable(object? sender, RoutedEventArgs e) =>
-        LoadConfiguration(ExecutablePath.Text?.Trim() ?? "", remember: true);
 
     private void ReloadConfiguration(object? sender, RoutedEventArgs e)
     {
@@ -82,7 +87,6 @@ public sealed partial class ScannerSettingsView : UserControl
 
     private void LoadConfiguration(string path, bool remember)
     {
-        ExecutablePath.Text = path;
         try
         {
             var root = _root ?? throw new IOException("Save a data folder first.");
@@ -118,7 +122,7 @@ public sealed partial class ScannerSettingsView : UserControl
         if (configuration is null)
             return;
 
-        _configurationForm = new ConfigurationForm(configuration.Contents);
+        _configurationForm = new ConfigurationForm(configuration.Contents, Path.GetDirectoryName(configuration.Path)!);
         ConfigurationFields.Content = _configurationForm.View;
         SaveConfigurationButton.IsEnabled = true;
     }
