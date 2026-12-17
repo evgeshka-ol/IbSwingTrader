@@ -151,7 +151,8 @@ public sealed partial class ChartView : UserControl
         SaveChartButton.IsEnabled = false;
         try
         {
-            var saved = new SavedChart(data, Plot.Viewport, DateTimeOffset.Now, Plot.MakePreview());
+            var saved = new SavedChart(data, Plot.Viewport, DateTimeOffset.Now, Plot.MakePreview(),
+                SavedChart.CurrentPreviewVersion);
             await Task.Run(() => ChartLibrary.Save(root, saved));
             if (root == _root)
                 await RefreshLibrary();
@@ -218,8 +219,7 @@ public sealed partial class ChartView : UserControl
 
     private void AddThumbnail(SavedChart chart)
     {
-        using var buffer = new MemoryStream(chart.Preview);
-        var image = new Bitmap(buffer);
+        var image = LoadThumbnail(chart);
         _thumbnails.Add(image);
         var option = new Button
         {
@@ -239,6 +239,19 @@ public sealed partial class ChartView : UserControl
         };
         option.Click += (_, _) => OpenSaved(chart);
         Previews.Children.Add(option);
+    }
+
+    private static Bitmap LoadThumbnail(SavedChart chart)
+    {
+        if (chart.PreviewVersion < SavedChart.CurrentPreviewVersion)
+        {
+            var plot = new ChartPlot();
+            plot.Show(chart.Data, chart.Viewport);
+            return plot.RenderPreview();
+        }
+
+        using var buffer = new MemoryStream(chart.Preview);
+        return new Bitmap(buffer);
     }
 
     private void OpenSaved(SavedChart chart)

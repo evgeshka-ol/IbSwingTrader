@@ -2,7 +2,11 @@ using System.Text.Json;
 
 namespace IbST.Terminal.Charts;
 
-internal sealed record SavedChart(ChartData Data, ChartViewport Viewport, DateTimeOffset SavedAt, byte[] Preview);
+internal sealed record SavedChart(ChartData Data, ChartViewport Viewport, DateTimeOffset SavedAt,
+    byte[] Preview, int PreviewVersion = 0)
+{
+    internal const int CurrentPreviewVersion = 1;
+}
 
 internal static class ChartLibrary
 {

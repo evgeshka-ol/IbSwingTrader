@@ -70,12 +70,26 @@ public sealed class ChartPlot : Control
 
     internal byte[] MakePreview()
     {
-        using var bitmap = new RenderTargetBitmap(new PixelSize(420, 290), new Vector(96, 96));
-        using (var context = bitmap.CreateDrawingContext())
-            Draw(context, new Size(420, 290), null);
+        using var bitmap = RenderPreview();
         using var buffer = new MemoryStream();
         bitmap.Save(buffer, PngBitmapEncoderOptions.Default);
         return buffer.ToArray();
+    }
+
+    internal RenderTargetBitmap RenderPreview()
+    {
+        var bitmap = new RenderTargetBitmap(new PixelSize(420, 290), new Vector(96, 96));
+        try
+        {
+            using var context = bitmap.CreateDrawingContext();
+            Draw(context, new Size(420, 290), null);
+            return bitmap;
+        }
+        catch
+        {
+            bitmap.Dispose();
+            throw;
+        }
     }
 
     private void Draw(DrawingContext context, Size size, Point? pointer)
