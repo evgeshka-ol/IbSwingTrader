@@ -86,22 +86,10 @@ internal sealed partial class ConfigurationForm
             var present = data.TryGetPropertyValue(name, out var saved);
             var original = present ? saved : fallback;
             var label = PropertyLabel(defaultName);
-            if (property?.PropertyType == typeof(MarketSessionsSettings))
+            if (IsMarketSettings(type) && property?.PropertyType != typeof(bool) &&
+                !IsMarketSettings(property?.PropertyType))
             {
-                var content = Deferred(() =>
-                {
-                    var values = defaults?[defaultName] as JsonObject;
-                    var ordered = new JsonObject();
-                    if (original is JsonObject configured)
-                        foreach (var (key, value) in configured)
-                            ordered.Add(key, value?.DeepClone());
-                    if (values is not null)
-                        foreach (var (key, value) in values)
-                            if (!ordered.Any(pair => pair.Key.Equals(key, StringComparison.OrdinalIgnoreCase)))
-                                ordered.Add(key, value?.DeepClone());
-                    return ReadOnlySection(ordered);
-                });
-                panel.Children.Add(Section(label, content, name));
+                panel.Children.Add(MarketReference(defaultName, original));
                 continue;
             }
 
@@ -167,30 +155,28 @@ internal sealed partial class ConfigurationForm
         return TextEditor(name, visible, write);
     }
 
-    private static Control ReadOnlySection(JsonObject data)
+    private static bool IsMarketSettings(Type? type) => type == typeof(MarketSessionsSettings) ||
+        type == typeof(SessionWindowSettings) || type == typeof(TwsOverridesSettings);
+
+    private static Control MarketReference(string name, JsonNode? value)
     {
-        var panel = new StackPanel { Spacing = 6 };
-        foreach (var (name, value) in data)
+        var label = PropertyLabel(name);
+        return value switch
         {
-            var label = PropertyLabel(name);
-            switch (value)
+            JsonObject nested => Section(label, Deferred(() =>
             {
-                case JsonObject nested:
-                    panel.Children.Add(Section(label, Deferred(() => ReadOnlySection(nested)), name));
-                    break;
-                case JsonArray days when name.Equals(nameof(MarketSessionsSettings.TradingDays), StringComparison.OrdinalIgnoreCase):
-                    panel.Children.Add(Field(label, ReadOnlyText(days.Count == 0 ? "None configured" :
-                        string.Join(", ", days.Select(TradingDayLabel))), name));
-                    break;
-                case JsonArray array when array.Any(entry => entry is JsonObject):
-                    panel.Children.Add(Section(label, Deferred(() => ReadOnlyRecords(array)), name));
-                    break;
-                default:
-                    panel.Children.Add(Field(label, ReadOnlyText(value), name));
-                    break;
-            }
-        }
-        return panel;
+                var panel = new StackPanel { Spacing = 6 };
+                foreach (var (key, entry) in nested)
+                    panel.Children.Add(MarketReference(key, entry));
+                return panel;
+            }), name),
+            JsonArray days when name.Equals(nameof(MarketSessionsSettings.TradingDays), StringComparison.OrdinalIgnoreCase) =>
+                Field(label, ReadOnlyText(days.Count == 0 ? "None configured" :
+                    string.Join(", ", days.Select(TradingDayLabel))), name),
+            JsonArray records when records.Any(entry => entry is JsonObject) =>
+                Section(label, Deferred(() => ReadOnlyRecords(records)), name),
+            _ => Field(label, ReadOnlyText(value), name)
+        };
     }
 
     private static string TradingDayLabel(JsonNode? value)
