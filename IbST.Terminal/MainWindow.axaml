@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:agent="using:IbST.Terminal.AgentTerminal"
         xmlns:charts="using:IbST.Terminal.Charts"
         xmlns:settings="using:IbST.Terminal.Settings"
         xmlns:reports="using:IbST.Terminal.Reports"
@@ -140,8 +141,8 @@
         </TabItem.Header>
         <charts:ChartView x:Name="TickerChart" />
       </TabItem>
-      <TabItem Header="Agent Terminal">
-        <TextBlock Classes="workspace-status" Text="The agent terminal is unavailable." />
+      <TabItem x:Name="AgentTerminalTab" Header="Agent Terminal">
+        <agent:AgentTerminalView x:Name="AgentTerminalPanel" />
       </TabItem>
       <TabItem x:Name="SettingsTab">
         <TabItem.Header>
