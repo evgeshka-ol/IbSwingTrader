@@ -23,6 +23,13 @@ public sealed partial class AgentTerminalView : UserControl
         UpdateControls();
     }
 
+    internal void Activate(string? dataFolder)
+    {
+        UseWorkspace(dataFolder);
+        if (Shell.IsLive)
+            FocusShell();
+    }
+
     internal void UseWorkspace(string? dataFolder)
     {
         if (string.Equals(dataFolder, _dataFolder, StringComparison.OrdinalIgnoreCase))
@@ -85,7 +92,7 @@ public sealed partial class AgentTerminalView : UserControl
             if (Shell.IsLive)
             {
                 Status(null);
-                Shell.GetVisualDescendants().OfType<TerminalView>().FirstOrDefault()?.Focus();
+                FocusShell();
             }
             else if (StatusText.Text == StartingStatus)
             {
@@ -100,6 +107,9 @@ public sealed partial class AgentTerminalView : UserControl
         }
         finally
         {
+            // LaunchProcess sets Process for its own use. Clear it to keep a later
+            // Loaded event from starting a session after exit.
+            Shell.Process = string.Empty;
             _starting = false;
             if (!_closed)
                 UpdateControls();
@@ -131,6 +141,12 @@ public sealed partial class AgentTerminalView : UserControl
             : $"WSL exited with code {e.ExitCode}. See the terminal output for details.");
         UpdateControls();
     }
+
+    private void FocusShell() => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_closed && Shell.IsLive && Shell.IsEffectivelyVisible)
+            Shell.GetVisualDescendants().OfType<TerminalView>().FirstOrDefault()?.Focus();
+    }, DispatcherPriority.Input);
 
     private void UpdateControls()
     {

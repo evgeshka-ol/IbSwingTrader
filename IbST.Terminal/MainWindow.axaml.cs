@@ -100,7 +100,7 @@ public sealed partial class MainWindow : Window
         if (WorkspaceTabs.SelectedItem == ChartTab)
             TickerChart.UseWorkspace(_dataFolder);
         if (WorkspaceTabs.SelectedItem == AgentTerminalTab)
-            AgentTerminalPanel.UseWorkspace(_dataFolder);
+            AgentTerminalPanel.Activate(_dataFolder);
         var report = (WorkspaceTabs.SelectedItem as TabItem)?.Content as ReportView;
         if (report != _activeReport)
         {

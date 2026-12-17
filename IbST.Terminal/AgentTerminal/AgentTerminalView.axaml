@@ -14,7 +14,8 @@
     <TextBlock x:Name="StatusText" Grid.Row="1" Foreground="#526179" TextWrapping="Wrap" IsVisible="False"
                AutomationProperties.LiveSetting="Polite" />
     <Border Grid.Row="2" Background="#111B29" CornerRadius="4" ClipToBounds="True">
-      <terminal:TerminalControl x:Name="Shell" Background="#111B29" Foreground="#E2E8F0"
+      <!-- A nonempty Process starts automatically when the control loads. -->
+      <terminal:TerminalControl x:Name="Shell" Process="" Background="#111B29" Foreground="#E2E8F0"
                                FontSize="14" BufferSize="3000"
                                AutomationProperties.Name="Interactive WSL terminal"
                                ProcessExited="OnProcessExited" />
