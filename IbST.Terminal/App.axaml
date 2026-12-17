@@ -26,7 +26,8 @@
     </Style>
     <Style Selector="TabItem">
       <Setter Property="FontSize" Value="14" />
-      <Setter Property="Padding" Value="11,8" />
+      <Setter Property="Padding" Value="11,6" />
+      <Setter Property="MinHeight" Value="52" />
       <Setter Property="Foreground" Value="#AAB5C4" />
     </Style>
     <Style Selector="TabItem:selected">

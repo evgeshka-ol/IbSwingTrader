@@ -180,7 +180,7 @@
           <StackPanel Orientation="Horizontal" Spacing="8">
             <ui:UiIcon Glyph="Settings" />
             <TextBlock Text="Settings" VerticalAlignment="Center" />
-            <ui:IconButton Glyph="Close" Label="Close settings" Click="CloseSettings" Padding="6,1" />
+            <ui:IconButton Glyph="Close" Label="Close settings" Click="CloseSettings" Padding="6,1" MinHeight="22" />
           </StackPanel>
         </TabItem.Header>
         <ScrollViewer>
