@@ -25,6 +25,8 @@ public sealed class ChartPlot : Control
     private static readonly IPen Signal = new Pen(Brush.Parse("#CF7578"), 1.6);
     private static readonly IBrush PlotBackground = Brush.Parse("#171D24");
     private static readonly IBrush BandFill = Brush.Parse("#25C9B877");
+    private static readonly IBrush AxisBadge = Brush.Parse("#384B60");
+    private static readonly IBrush AxisBadgeInk = Brush.Parse("#E0E7EF");
     private static readonly IBrush BadgeInk = Brush.Parse("#24202A");
     private static readonly Typeface PlotFont = new("Segoe UI");
     private static readonly (ChartMetric First, ChartMetric Last, string Caption)[] Panels =
@@ -103,6 +105,9 @@ public sealed class ChartPlot : Control
         var top = 0d;
         var hover = pointer is { } position && position.X >= Left && position.X < Left + width
             ? _viewport.First + (int)((position.X - Left) / width * _viewport.Length) : (int?)null;
+        var hoverLabel = hover is { } indexUnderPointer ? _data.AxisLabel(indexUnderPointer) : null;
+        if (hoverLabel is null)
+            hover = null;
         for (var index = 0; index < Panels.Length; index++)
         {
             var panelHeight = height * (index == 0 ? 0.52 : 0.24);
@@ -112,20 +117,53 @@ public sealed class ChartPlot : Control
             top += panelHeight;
         }
 
-        var ticks = Math.Min(_viewport.Length, Math.Max(2, (int)width / 105));
+        DrawTimeAxis(context, width, height, hover, hoverLabel);
+    }
+
+    private void DrawTimeAxis(DrawingContext context, double width, double top, int? hover, string? hoverLabel)
+    {
+        var first = Math.Max(_viewport.First, _data!.FirstTimedObservation);
+        var last = _viewport.First + _viewport.Length - 1;
+        var timedWidth = width * Math.Max(0, last - first + 1) / _viewport.Length;
+        var ticks = Math.Min(last - first + 1, Math.Max(1, (int)timedWidth / 105 + 1));
+        var guideX = hover is { } selected ? X(selected, width) : 0;
+        var badge = hoverLabel is null ? null : Format(hoverLabel, 11, AxisBadgeInk);
+        var bounds = default(Rect);
+        if (badge is not null)
+        {
+            var badgeWidth = Math.Min(width, Math.Ceiling(badge.Width) + 12);
+            var left = Math.Clamp(guideX - badgeWidth / 2, Left, Left + width - badgeWidth);
+            bounds = new Rect(left, top + 2, badgeWidth, Math.Ceiling(badge.Height) + 6);
+        }
+
+        var previousRight = double.NegativeInfinity;
         for (var tick = 0; tick < ticks; tick++)
         {
-            var index = _viewport.First + (ticks > 1 ? tick * (_viewport.Length - 1) / (ticks - 1) : 0);
-            var label = _data.Observation(index, compact: true);
+            var index = ticks == 1 ? last : first + tick * (last - first) / (ticks - 1);
+            if (_data.AxisLabel(index, compact: true) is not { } label)
+                continue;
+
             var text = Format(label);
             var x = Math.Clamp(X(index, width) - text.Width / 2, Left, Left + Math.Max(0, width - text.Width));
-            context.DrawText(text, new Point(x, height + 3));
+            if (x < previousRight + 6 ||
+                (badge is not null && x < bounds.Right + 4 && x + text.Width > bounds.Left - 4))
+                continue;
+
+            context.DrawText(text, new Point(x, top + 6));
+            previousRight = x + text.Width;
         }
-        if (hover is { } selected)
+
+        if (badge is null)
         {
-            var text = Format(_data.Observation(selected));
-            context.DrawText(text, new Point(Left, height + 16));
+            if (ticks <= 0)
+                Text(context, "Timestamps unavailable", new Point(Left, top + 6), 10);
+            return;
         }
+
+        context.DrawLine(Guide, new Point(guideX, top - 1), new Point(guideX, bounds.Top));
+        context.DrawRectangle(AxisBadge, null, bounds, 3, 3);
+        using (context.PushClip(bounds))
+            context.DrawText(badge, new Point(bounds.Left + 6, bounds.Top + 3));
     }
 
     private void DrawPanel(DrawingContext context, Rect area, ChartMetric first, ChartMetric last,

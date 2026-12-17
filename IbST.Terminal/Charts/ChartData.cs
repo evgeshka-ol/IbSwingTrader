@@ -53,7 +53,9 @@ internal sealed record ChartData(string Ticker, string ScanTime, string Report, 
 
     public int Start(ChartSeries series) => series.FromCache ? CacheOffset : _reportStarts[series.Values.Length];
 
-    public string Observation(int index, bool compact = false)
+    internal int FirstTimedObservation => CacheOffset;
+
+    public string? AxisLabel(int index, bool compact = false)
     {
         if (index >= CacheOffset && index < Count)
         {
@@ -65,9 +67,9 @@ internal sealed record ChartData(string Ticker, string ScanTime, string Report, 
         foreach (var (length, start) in _reportStarts)
         {
             if (index >= start && index - start < length)
-                return compact ? $"#{index - start + 1}" : $"Observation {index - start + 1} of {length}";
+                return compact ? null : $"Observation {index - start + 1} of {length} · Time unavailable";
         }
-        return string.Empty;
+        return null;
     }
 }
 

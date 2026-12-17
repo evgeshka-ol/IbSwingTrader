@@ -191,7 +191,7 @@ public sealed partial class ChartView : UserControl
             {
                 try
                 {
-                    AddThumbnail(chart);
+                    AddThumbnail(root, chart);
                 }
                 catch (Exception ex) when (ex is ArgumentException or IOException or InvalidOperationException)
                 {
@@ -217,8 +217,9 @@ public sealed partial class ChartView : UserControl
         }
     }
 
-    private void AddThumbnail(SavedChart chart)
+    private void AddThumbnail(string root, SavedChartEntry entry)
     {
+        var chart = entry.Chart;
         var image = LoadThumbnail(chart);
         _thumbnails.Add(image);
         var option = new Button
@@ -237,8 +238,66 @@ public sealed partial class ChartView : UserControl
                 }
             }
         };
+        var delete = new MenuItem { Header = "Delete saved chart…" };
+        delete.Click += (_, _) => DeleteSavedChart(root, entry);
+        option.ContextMenu = new ContextMenu { Items = { delete } };
         option.Click += (_, _) => OpenSaved(chart);
         Previews.Children.Add(option);
+    }
+
+    private async void DeleteSavedChart(string root, SavedChartEntry entry)
+    {
+        if (TopLevel.GetTopLevel(this) is not Window owner)
+            return;
+
+        var chart = entry.Chart.Data;
+        var dialog = new Window
+        {
+            Title = "Delete saved chart",
+            Width = 380,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
+        };
+        var cancel = new Button { Content = "Cancel", IsCancel = true };
+        var delete = new Button { Content = "Delete" };
+        cancel.Click += (_, _) => dialog.Close(false);
+        delete.Click += (_, _) => dialog.Close(true);
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(18),
+            Spacing = 16,
+            Children =
+            {
+                new TextBlock
+                {
+                    Text = $"Delete the saved chart for {chart.Ticker} · {chart.Frame}?\n{chart.ScanTime}",
+                    TextWrapping = TextWrapping.Wrap
+                },
+                new StackPanel
+                {
+                    Orientation = Avalonia.Layout.Orientation.Horizontal,
+                    HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Right,
+                    Spacing = 8,
+                    Children = { cancel, delete }
+                }
+            }
+        };
+        if (!await dialog.ShowDialog<bool>(owner))
+            return;
+
+        try
+        {
+            await Task.Run(() => ChartLibrary.Delete(root, entry));
+            if (root == _root)
+                await RefreshLibrary();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            if (root == _root)
+                LibraryStatus.Text = $"Could not delete the saved chart. {ex.Message}";
+        }
     }
 
     private static Bitmap LoadThumbnail(SavedChart chart)
